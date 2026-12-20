@@ -25,7 +25,7 @@
           <string name="Source"><![CDATA[-- RFL 27 shared constants + field math
 local C = {}
 
-C.VERSION = "0.2.0"
+C.VERSION = "0.2.1"
 C.YD = 3 -- studs per yard (bigger field than v0.1)
 C.GOAL = 50 * C.YD -- |z| of each goal line
 C.BACK = 60 * C.YD -- |z| of each end line
@@ -614,7 +614,7 @@ local C = require(RS:WaitForChild("RFL"):WaitForChild("Const"))
 local Field = {}
 local YD, GOAL, BACK, HW = C.YD, C.GOAL, C.BACK, C.HALFW
 
-local folder: Folder
+local folder: Model
 local crowd: { BasePart } = {}
 local crowdHeads: { BasePart } = {}
 local ribbons: { TextLabel } = {}
@@ -882,6 +882,23 @@ local function lightsAndBoards()
 			sl.Parent = panel
 		end
 	end
+	-- Roblox lights only reach 60 studs, so the tower panels can't light the grass.
+	-- Hidden light rigs low over each sideline do the real work at night.
+	for _, sx in { -1, 1 } do
+		for i = 0, 6 do
+			local z = -BACK + 15 + i * ((BACK * 2 - 30) / 6)
+			local lp = deco({ Name = "FieldLight", Size = Vector3.new(1, 1, 1), Transparency = 1 })
+			lp.CFrame = CFrame.lookAt(Vector3.new(sx * (HW + 4), 42, z), Vector3.new(sx * HW * 0.35, 0, z))
+			local sl = Instance.new("SpotLight")
+			sl.Brightness = 2.2
+			sl.Range = 60
+			sl.Angle = 110
+			sl.Shadows = false
+			sl.Color = Color3.fromRGB(255, 248, 235)
+			sl.Parent = lp
+			table.insert(lightParts, lp)
+		end
+	end
 	-- jumbotrons over each end
 	for _, sz in { -1, 1 } do
 		local scr = block({ Name = "Jumbotron", Size = Vector3.new(80, 34, 2), Color = Color3.fromRGB(10, 10, 14) })
@@ -907,9 +924,15 @@ function Field.build()
 	if folder then
 		return
 	end
-	folder = Instance.new("Folder")
+	-- Model + Persistent so the stadium always reaches the client, even if
+	-- Workspace.StreamingEnabled got left on (new Studio places have it on)
+	folder = Instance.new("Model")
 	folder.Name = "Stadium"
+	folder.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 	folder.Parent = workspace
+	if workspace.StreamingEnabled then
+		warn("RFL 27: Workspace.StreamingEnabled is ON. Turn it OFF (Explorer > Workspace > Properties) or parts may not show up.")
+	end
 	local base = workspace:FindFirstChild("Baseplate")
 	if base and base:IsA("BasePart") then
 		base.Color = Color3.fromRGB(34, 44, 34)
@@ -1031,7 +1054,9 @@ function Field.setLook(time: string, weather: string)
 	end
 	local glow = time == "night"
 	for _, lp in lightParts do
-		lp.Color = if glow then Color3.fromRGB(255, 255, 245) else Color3.fromRGB(230, 228, 215)
+		if lp.Name ~= "FieldLight" then
+			lp.Color = if glow then Color3.fromRGB(255, 255, 245) else Color3.fromRGB(230, 228, 215)
+		end
 		local sl = lp:FindFirstChildOfClass("SpotLight")
 		if sl then
 			sl.Enabled = glow
@@ -1126,6 +1151,20 @@ local function ticker(s: string)
 end
 
 ------------------------------------------------------------------ ball
+local holder: Model? = nil
+-- ball + coin live in a Persistent model so they always replicate
+local function propHolder(): Model
+	if holder and holder.Parent then
+		return holder
+	end
+	local m = Instance.new("Model")
+	m.Name = "RFLProps"
+	m.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	m.Parent = workspace
+	holder = m
+	return m
+end
+
 local function makeBall()
 	if ball and ball.Parent then
 		return
@@ -1155,7 +1194,7 @@ local function makeBall()
 	w.Part1 = lace
 	w.Parent = lace
 	lace.Parent = ball
-	ball.Parent = workspace
+	ball.Parent = propHolder()
 end
 
 local function ballFree()
@@ -3161,7 +3200,7 @@ local function coinModel(): Part
 		t.FontFace = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Heavy)
 		t.Parent = g
 	end
-	c.Parent = workspace
+	c.Parent = propHolder()
 	coinPart = c
 	return c
 end
@@ -3349,6 +3388,7 @@ function G.start(plr: Player, opts)
 			a.side = side
 			a.benchIdx = idx
 			idx += 1
+			a.model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 			a.model.Parent = workspace
 			table.insert(T.all, a)
 			made += 1
@@ -4523,7 +4563,8 @@ function Cam.shake(amount: number)
 end
 
 local function ballPart(): BasePart?
-	local b = workspace:FindFirstChild("RFLBall")
+	local h = workspace:FindFirstChild("RFLProps")
+	local b = h and h:FindFirstChild("RFLBall")
 	if b and b:IsA("BasePart") and b.Position.Y > -10 then
 		return b
 	end
@@ -6503,6 +6544,7 @@ return UI
       <string name="Name">Workspace</string>
       <float name="Gravity">196.2</float>
       <bool name="NeedsPivotMigration">false</bool>
+      <bool name="StreamingEnabled">false</bool>
     </Properties>
     <Item class="Part" referent="26">
       <Properties>
