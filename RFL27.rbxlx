@@ -25,11 +25,11 @@
           <string name="Source"><![CDATA[-- RFL 27 shared constants + field math
 local C = {}
 
-C.VERSION = "0.1.0"
-C.YD = 2.5 -- studs per yard
-C.GOAL = 125 -- |z| of each goal line
-C.BACK = 150 -- |z| of each end line
-C.HALFW = 66.67 -- |x| of each sideline
+C.VERSION = "0.2.0"
+C.YD = 3 -- studs per yard (bigger field than v0.1)
+C.GOAL = 50 * C.YD -- |z| of each goal line
+C.BACK = 60 * C.YD -- |z| of each end line
+C.HALFW = 26.67 * C.YD -- |x| of each sideline
 C.RIG_Y = 3.4 -- spawn height for players
 
 C.SKIN = { "FFDBAC", "F1C27D", "E0AC69", "C68642", "8D5524", "5C3A1E" }
@@ -41,6 +41,14 @@ C.DIFF = {
 }
 C.DIFF_ORDER = { "rookie", "pro", "allpro" }
 C.QLEN = { 120, 180, 240, 300, 420 }
+C.WEATHER = { "clear", "rain", "snow", "fog" }
+C.TIMES = { "day", "sunset", "night" }
+C.CAMS = { "broadcast", "close", "high" }
+C.BUGS = { "prime", "network", "arena" }
+C.LABELS = {
+	clear = "CLEAR", rain = "RAIN", snow = "SNOW", fog = "FOG", day = "DAY", sunset = "SUNSET", night = "NIGHT",
+	broadcast = "BROADCAST", close = "CLOSE", high = "ALL-22", prime = "PRIME", network = "NETWORK", arena = "ARENA",
+}
 
 -- offense-relative yards (x = to offense's right, y = downfield) -> world position
 function C.toWorld(losZ: number, dir: number, x: number, y: number): Vector3
@@ -96,6 +104,124 @@ return C
         </Properties>
       </Item>
       <Item class="ModuleScript" referent="5">
+        <Properties>
+          <string name="Name">Logo</string>
+          <string name="Source"><![CDATA[-- RFL 27 remixed team logos, built from UI shapes (works in ScreenGuis and SurfaceGuis)
+local Logo = {}
+
+local FONT = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Heavy, Enum.FontStyle.Italic)
+
+local function hex(h: string): Color3
+	return Color3.fromHex(h)
+end
+
+local function lum(c: Color3): number
+	return 0.299 * c.R + 0.587 * c.G + 0.114 * c.B
+end
+
+local function frame(parent: Instance, color: Color3, size: UDim2, pos: UDim2, rot: number?, round: number?, z: number?): Frame
+	local f = Instance.new("Frame")
+	f.BorderSizePixel = 0
+	f.BackgroundColor3 = color
+	f.Size = size
+	f.Position = pos
+	f.AnchorPoint = Vector2.new(0.5, 0.5)
+	f.Rotation = rot or 0
+	f.ZIndex = z or 1
+	if round then
+		local c = Instance.new("UICorner")
+		c.CornerRadius = UDim.new(round, 0)
+		c.Parent = f
+	end
+	f.Parent = parent
+	return f
+end
+
+-- draws one layer of a shape at scale k (1 = full size)
+local function shape(parent: Instance, kind: string, color: Color3, k: number, z: number)
+	local C = UDim2.fromScale(0.5, 0.5)
+	if kind == "round" then
+		frame(parent, color, UDim2.fromScale(k, k), C, 0, 0.5, z)
+	elseif kind == "diamond" then
+		frame(parent, color, UDim2.fromScale(k * 0.72, k * 0.72), C, 45, 0.12, z)
+	elseif kind == "hex" then
+		for _, r in { 0, 60, 120 } do
+			frame(parent, color, UDim2.fromScale(k * 0.5, k * 0.866), C, r + 90, 0.04, z)
+		end
+	elseif kind == "badge" then
+		frame(parent, color, UDim2.fromScale(k * 0.9, k * 0.9), C, 0, 0.28, z)
+	else -- shield
+		frame(parent, color, UDim2.fromScale(k * 0.84, k * 0.56), UDim2.fromScale(0.5, 0.5 - k * 0.16), 0, 0.1, z)
+		frame(parent, color, UDim2.fromScale(k * 0.6, k * 0.6), UDim2.fromScale(0.5, 0.5 + k * 0.05), 45, 0.08, z)
+	end
+end
+
+-- make(parent, team, z?) -> square Frame (size it yourself; set Size/Position on the returned frame)
+function Logo.make(parent: Instance, t, z: number?)
+	local base = z or 1
+	local holder = Instance.new("Frame")
+	holder.Name = "Logo_" .. t.id
+	holder.BackgroundTransparency = 1
+	holder.BorderSizePixel = 0
+	holder.Size = UDim2.fromOffset(64, 64)
+	holder.ZIndex = base
+	local ar = Instance.new("UIAspectRatioConstraint")
+	ar.AspectRatio = 1
+	ar.Parent = holder
+	local prim, sec = hex(t.primary), hex(t.secondary)
+	-- if the two colors are too close, outline with white
+	local edge = sec
+	if math.abs(lum(prim) - lum(sec)) < 0.12 then
+		edge = Color3.new(1, 1, 1)
+	end
+	local kind = t.shape or "shield"
+	shape(holder, kind, Color3.fromRGB(10, 12, 18), 1.0, base) -- dark outline
+	shape(holder, kind, edge, 0.92, base + 1)
+	shape(holder, kind, prim, 0.8, base + 2)
+	-- inner accent stripes
+	local accent = if lum(prim) > 0.6 then Color3.fromRGB(20, 22, 30) else Color3.new(1, 1, 1)
+	if kind == "round" or kind == "badge" then
+		local s1 = frame(holder, edge, UDim2.fromScale(0.08, 0.5), UDim2.fromScale(0.3, 0.5), 20, nil, base + 3)
+		s1.BackgroundTransparency = 0.35
+		local s2 = frame(holder, edge, UDim2.fromScale(0.045, 0.42), UDim2.fromScale(0.23, 0.5), 20, nil, base + 3)
+		s2.BackgroundTransparency = 0.55
+	end
+	-- glyph: nickname initial with a hard shadow
+	local glyph = string.upper(string.sub(t.name, 1, 1))
+	local function letter(color: Color3, off: number, zz: number, stroke: boolean)
+		local l = Instance.new("TextLabel")
+		l.BackgroundTransparency = 1
+		l.Size = UDim2.fromScale(0.62, 0.62)
+		l.Position = UDim2.new(0.53, off, if kind == "shield" then 0.44 else 0.5, off)
+		l.AnchorPoint = Vector2.new(0.5, 0.5)
+		l.FontFace = FONT
+		l.Text = glyph
+		l.TextScaled = true
+		l.TextColor3 = color
+		l.ZIndex = zz
+		if stroke then
+			local st = Instance.new("UIStroke")
+			st.Color = edge
+			st.Thickness = 2
+			st.Parent = l
+		end
+		l.Parent = holder
+		return l
+	end
+	letter(Color3.fromRGB(8, 10, 14), 3, base + 4, false).TextTransparency = 0.3
+	letter(accent, 0, base + 5, true)
+	-- small city tag bar
+	local bar = frame(holder, edge, UDim2.fromScale(0.34, 0.05), UDim2.fromScale(0.5, if kind == "shield" then 0.76 else 0.8), 0, nil, base + 5)
+	bar.BackgroundTransparency = 0.1
+	holder.Parent = parent
+	return holder
+end
+
+return Logo
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="6">
         <Properties>
           <string name="Name">Plays</string>
           <string name="Source"><![CDATA[-- RFL 27 playbook. Coords in yards: x = offense's right (+), y = downfield (+). LOS = 0.
@@ -219,7 +345,48 @@ return Plays
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="6">
+      <Item class="ModuleScript" referent="7">
+        <Properties>
+          <string name="Name">TeamData</string>
+          <string name="Source"><![CDATA[-- generated by tools_gen_teams.py from real 2026 depth charts + Madden 27 ratings (names are made up)
+return {
+	{ id = "BUF", city = "Buffalo", name = "Stampede", conf = "AFC", div = "East", primary = "00338D", secondary = "C60C30", helmet = "FFFFFF", mask = "00338D", pants = "F2F2F2", shape = "shield", qb = "Brock Vandermeer", seed = 11, rat = { QB = {17, 99, 89, 0}, RB = {4, 92, 93, 4}, WR1 = {2, 84, 91, 4}, WR2 = {10, 83, 90, 3}, WR3 = {0, 77, 87, 4}, TE = {86, 83, 86, 0}, LT = {73, 89, 75, 5}, C = {66, 81, 68, 0}, RT = {79, 85, 73, 0}, LE = {15, 93, 86, 4}, DT = {91, 82, 82, 4}, RE = {9, 78, 84, 4}, LB1 = {8, 85, 85, 3}, LB2 = {42, 76, 89, 4}, CB1 = {47, 80, 89, 4}, CB2 = {1, 75, 96, 4}, FS = {22, 83, 87, 2}, SS = {3, 73, 87, 4}, K = {16, 74, 60, 0}, P = {39, 76, 60, 0} } },
+	{ id = "MIA", city = "Miami", name = "Riptide", conf = "AFC", div = "East", primary = "008E97", secondary = "FC4C02", helmet = "FFFFFF", mask = "008E97", pants = "F2F2F2", shape = "round", qb = "Teo Castillo", seed = 18, rat = { QB = {14, 65, 75, 0}, RB = {30, 78, 86, 4}, WR1 = {18, 71, 90, 4}, WR2 = {6, 73, 90, 4}, WR3 = {7, 75, 93, 4}, TE = {85, 72, 84, 0}, LT = {55, 82, 74, 4}, C = {74, 69, 65, 2}, RT = {52, 72, 68, 4}, LE = {92, 83, 78, 0}, DT = {44, 78, 88, 4}, RE = {9, 75, 86, 5}, LB1 = {20, 88, 87, 4}, LB2 = {10, 79, 87, 1}, CB1 = {3, 77, 91, 2}, CB2 = {22, 74, 91, 4}, FS = {16, 72, 89, 0}, SS = {11, 71, 84, 3}, K = {45, 74, 60, 0}, P = {48, 77, 60, 0} } },
+	{ id = "NE", city = "New England", name = "Ironclads", conf = "AFC", div = "East", primary = "002244", secondary = "C60C30", helmet = "B0B7BC", mask = "002244", pants = "F2F2F2", shape = "diamond", qb = "Grady Pruitt", seed = 25, rat = { QB = {10, 88, 89, 0}, RB = {38, 84, 88, 4}, WR1 = {1, 86, 91, 4}, WR2 = {3, 79, 91, 4}, WR3 = {86, 75, 86, 0}, TE = {85, 85, 85, 0}, LT = {55, 73, 78, 4}, C = {66, 82, 73, 0}, RT = {76, 82, 65, 4}, LE = {97, 86, 82, 4}, DT = {2, 81, 84, 3}, RE = {90, 81, 74, 4}, LB1 = {14, 83, 87, 0}, LB2 = {53, 82, 88, 3}, CB1 = {0, 93, 96, 3}, CB2 = {7, 85, 90, 5}, FS = {31, 85, 88, 4}, SS = {4, 81, 91, 4}, K = {8, 74, 60, 1}, P = {19, 76, 60, 0} } },
+	{ id = "NYJ", city = "New York", name = "Knights", conf = "AFC", div = "East", primary = "125740", secondary = "FFFFFF", helmet = "125740", mask = "FFFFFF", pants = "FFFFFF", shape = "hex", qb = "Dante Merriweather", seed = 32, rat = { QB = {7, 75, 84, 4}, RB = {20, 86, 92, 4}, WR1 = {5, 87, 92, 4}, WR2 = {15, 77, 94, 4}, WR3 = {11, 76, 93, 4}, TE = {85, 75, 83, 1}, LT = {70, 83, 74, 4}, C = {74, 77, 69, 4}, RT = {66, 84, 73, 0}, LE = {31, 83, 89, 4}, DT = {91, 74, 72, 4}, RE = {9, 78, 82, 4}, LB1 = {56, 89, 88, 4}, LB2 = {44, 79, 86, 4}, CB1 = {21, 77, 90, 4}, CB2 = {23, 75, 94, 4}, FS = {29, 90, 91, 4}, SS = {6, 79, 91, 2}, K = {19, 76, 60, 0}, P = {14, 75, 60, 0} } },
+	{ id = "BAL", city = "Baltimore", name = "Nightwings", conf = "AFC", div = "North", primary = "241773", secondary = "9E7C0C", helmet = "000000", mask = "000000", pants = "9E7C0C", shape = "badge", qb = "Lamont Reyes", seed = 39, rat = { QB = {11, 72, 81, 5}, RB = {22, 94, 93, 4}, WR1 = {4, 90, 93, 4}, WR2 = {7, 77, 90, 4}, WR3 = {81, 71, 94, 4}, TE = {89, 86, 87, 0}, LT = {79, 86, 70, 4}, C = {70, 78, 75, 0}, RT = {74, 78, 69, 4}, LE = {92, 91, 80, 5}, DT = {91, 88, 83, 0}, RE = {93, 81, 73, 5}, LB1 = {0, 92, 86, 4}, LB2 = {32, 79, 91, 4}, CB1 = {44, 85, 91, 4}, CB2 = {3, 83, 89, 5}, FS = {14, 94, 88, 4}, SS = {24, 78, 89, 4}, K = {0, 72, 60, 0}, P = {30, 73, 60, 0} } },
+	{ id = "CIN", city = "Cincinnati", name = "Stripes", conf = "AFC", div = "North", primary = "FB4F14", secondary = "000000", helmet = "FB4F14", mask = "000000", pants = "F2F2F2", shape = "shield", qb = "Cal Whitlock", seed = 46, rat = { QB = {9, 98, 83, 0}, RB = {30, 84, 93, 2}, WR1 = {1, 99, 96, 4}, WR2 = {5, 89, 90, 4}, WR3 = {86, 70, 89, 4}, TE = {88, 80, 84, 0}, LT = {71, 81, 70, 4}, C = {64, 76, 68, 0}, RT = {75, 79, 59, 4}, LE = {97, 93, 80, 5}, DT = {93, 87, 72, 4}, RE = {53, 82, 89, 5}, LB1 = {44, 75, 86, 4}, LB2 = {49, 73, 85, 4}, CB1 = {0, 84, 96, 4}, CB2 = {23, 78, 92, 4}, FS = {6, 79, 89, 4}, SS = {27, 79, 88, 4}, K = {2, 83, 60, 0}, P = {8, 75, 60, 0} } },
+	{ id = "CLE", city = "Cleveland", name = "Hounds", conf = "AFC", div = "North", primary = "311D00", secondary = "FF3C00", helmet = "FF3C00", mask = "311D00", pants = "F2F2F2", shape = "round", qb = "Danny Kroeger", seed = 53, rat = { QB = {4, 77, 85, 4}, RB = {10, 81, 90, 4}, WR1 = {3, 79, 91, 4}, WR2 = {1, 78, 91, 4}, WR3 = {12, 76, 88, 2}, TE = {44, 82, 82, 4}, LT = {74, 82, 73, 4}, C = {55, 81, 75, 2}, RT = {71, 80, 72, 4}, LE = {8, 82, 89, 4}, DT = {94, 82, 78, 0}, RE = {96, 78, 70, 4}, LB1 = {49, 84, 87, 0}, LB2 = {6, 81, 87, 5}, CB1 = {21, 95, 93, 4}, CB2 = {7, 80, 92, 4}, FS = {9, 82, 90, 4}, SS = {33, 76, 86, 3}, K = {25, 77, 60, 0}, P = {13, 80, 60, 1} } },
+	{ id = "PIT", city = "Pittsburgh", name = "Forge", conf = "AFC", div = "North", primary = "101820", secondary = "FFB612", helmet = "101820", mask = "101820", pants = "FFB612", shape = "diamond", qb = "Russ Abernathy", seed = 60, rat = { QB = {8, 79, 77, 0}, RB = {30, 87, 90, 4}, WR1 = {4, 82, 94, 5}, WR2 = {17, 75, 91, 4}, WR3 = {15, 70, 85, 0}, TE = {80, 78, 84, 4}, LT = {54, 89, 64, 0}, C = {76, 77, 72, 2}, RT = {71, 75, 75, 4}, LE = {97, 95, 75, 3}, DT = {90, 96, 83, 0}, RE = {56, 87, 84, 0}, LB1 = {6, 80, 87, 4}, LB2 = {41, 79, 92, 0}, CB1 = {35, 88, 91, 4}, CB2 = {22, 75, 91, 4}, FS = {5, 92, 93, 4}, SS = {28, 68, 93, 4}, K = {9, 85, 60, 0}, P = {19, 73, 60, 0} } },
+	{ id = "HOU", city = "Houston", name = "Wranglers", conf = "AFC", div = "South", primary = "03202F", secondary = "A71930", helmet = "03202F", mask = "03202F", pants = "F2F2F2", shape = "hex", qb = "Cyrus Okonkwo", seed = 67, rat = { QB = {7, 85, 82, 4}, RB = {32, 80, 87, 4}, WR1 = {12, 90, 93, 4}, WR2 = {18, 76, 88, 4}, WR3 = {19, 74, 88, 2}, TE = {86, 88, 84, 0}, LT = {77, 79, 68, 5}, C = {69, 77, 71, 4}, RT = {75, 74, 71, 0}, LE = {51, 95, 87, 4}, DT = {55, 90, 87, 5}, RE = {98, 80, 75, 4}, LB1 = {0, 83, 86, 4}, LB2 = {45, 75, 89, 4}, CB1 = {24, 92, 93, 4}, CB2 = {3, 85, 92, 4}, FS = {2, 78, 90, 4}, SS = {6, 78, 87, 0}, K = {15, 81, 60, 1}, P = {38, 74, 60, 0} } },
+	{ id = "IND", city = "Indianapolis", name = "Racers", conf = "AFC", div = "South", primary = "002C5F", secondary = "A2AAAD", helmet = "FFFFFF", mask = "002C5F", pants = "A2AAAD", shape = "badge", qb = "Ty Langford", seed = 74, rat = { QB = {17, 74, 87, 0}, RB = {28, 93, 94, 4}, WR1 = {13, 68, 84, 4}, WR2 = {80, 69, 95, 4}, WR3 = {6, 69, 94, 2}, TE = {84, 81, 84, 0}, LT = {71, 78, 66, 0}, C = {60, 83, 74, 0}, RT = {79, 86, 70, 0}, LE = {95, 75, 87, 5}, DT = {90, 83, 73, 5}, RE = {97, 80, 84, 2}, LB1 = {53, 73, 88, 4}, LB2 = {51, 75, 86, 4}, CB1 = {1, 88, 92, 4}, CB2 = {7, 86, 90, 4}, FS = {0, 82, 88, 3}, SS = {25, 74, 88, 4}, K = {3, 84, 60, 0}, P = {8, 83, 60, 1} } },
+	{ id = "JAX", city = "Jacksonville", name = "Swampcats", conf = "AFC", div = "South", primary = "006778", secondary = "D7A22A", helmet = "101820", mask = "101820", pants = "D7A22A", shape = "shield", qb = "Trent Maddox", seed = 81, rat = { QB = {16, 89, 89, 0}, RB = {33, 84, 95, 4}, WR1 = {3, 82, 88, 4}, WR2 = {7, 79, 97, 4}, WR3 = {11, 85, 91, 4}, TE = {85, 79, 83, 1}, LT = {76, 80, 76, 0}, C = {72, 80, 65, 0}, RT = {75, 73, 65, 3}, LE = {41, 89, 87, 4}, DT = {44, 80, 87, 5}, RE = {90, 81, 81, 5}, LB1 = {23, 87, 87, 4}, LB2 = {47, 74, 86, 0}, CB1 = {2, 82, 88, 4}, CB2 = {12, 86, 93, 4}, FS = {30, 95, 90, 2}, SS = {25, 68, 87, 4}, K = {39, 79, 60, 0}, P = {9, 76, 60, 0} } },
+	{ id = "TEN", city = "Tennessee", name = "Sentinels", conf = "AFC", div = "South", primary = "4B92DB", secondary = "0C2340", helmet = "0C2340", mask = "0C2340", pants = "F2F2F2", shape = "round", qb = "Wes Cavanaugh", seed = 88, rat = { QB = {1, 74, 82, 4}, RB = {20, 85, 90, 4}, WR1 = {17, 74, 94, 3}, WR2 = {5, 76, 91, 3}, WR3 = {14, 79, 91, 4}, TE = {84, 72, 78, 0}, LT = {77, 84, 67, 0}, C = {75, 72, 64, 4}, RT = {55, 80, 63, 4}, LE = {11, 76, 85, 4}, DT = {91, 80, 77, 4}, RE = {15, 78, 83, 4}, LB1 = {33, 81, 84, 4}, LB2 = {50, 78, 85, 0}, CB1 = {18, 80, 91, 4}, CB2 = {24, 77, 95, 4}, FS = {29, 75, 89, 4}, SS = {23, 75, 89, 4}, K = {6, 75, 60, 0}, P = {3, 78, 60, 0} } },
+	{ id = "DEN", city = "Denver", name = "Peaks", conf = "AFC", div = "West", primary = "FB4F14", secondary = "002244", helmet = "002244", mask = "002244", pants = "F2F2F2", shape = "diamond", qb = "Bo Lindgren", seed = 95, rat = { QB = {10, 81, 89, 0}, RB = {20, 75, 87, 3}, WR1 = {14, 85, 90, 4}, WR2 = {17, 85, 96, 4}, WR3 = {13, 73, 89, 3}, TE = {1, 78, 86, 2}, LT = {72, 96, 74, 0}, C = {69, 82, 70, 0}, RT = {77, 96, 75, 0}, LE = {15, 92, 87, 3}, DT = {99, 90, 76, 0}, RE = {0, 84, 85, 4}, LB1 = {49, 87, 85, 0}, LB2 = {40, 75, 87, 2}, CB1 = {2, 97, 94, 4}, CB2 = {29, 79, 90, 4}, FS = {9, 89, 89, 2}, SS = {22, 84, 88, 2}, K = {3, 78, 60, 0}, P = {16, 82, 60, 0} } },
+	{ id = "KC", city = "Kansas City", name = "Arrows", conf = "AFC", div = "West", primary = "E31837", secondary = "FFB81C", helmet = "E31837", mask = "FFFFFF", pants = "FFB81C", shape = "hex", qb = "Marcus Delacroix", seed = 102, rat = { QB = {15, 95, 85, 2}, RB = {9, 96, 93, 4}, WR1 = {4, 86, 90, 4}, WR2 = {1, 79, 99, 4}, WR3 = {11, 71, 92, 4}, TE = {87, 93, 85, 0}, LT = {52, 96, 73, 0}, C = {71, 80, 78, 4}, RT = {65, 93, 71, 4}, LE = {95, 90, 73, 5}, DT = {56, 84, 81, 0}, RE = {51, 77, 83, 4}, LB1 = {23, 90, 87, 0}, LB2 = {32, 84, 87, 4}, CB1 = {20, 81, 89, 4}, CB2 = {5, 84, 93, 2}, FS = {17, 80, 87, 2}, SS = {27, 76, 89, 4}, K = {7, 76, 60, 0}, P = {14, 75, 60, 1} } },
+	{ id = "LV", city = "Las Vegas", name = "Bandits", conf = "AFC", div = "West", primary = "000000", secondary = "A5ACAF", helmet = "A5ACAF", mask = "000000", pants = "A5ACAF", shape = "badge", qb = "Jett Sorensen", seed = 109, rat = { QB = {15, 73, 84, 0}, RB = {2, 82, 90, 3}, WR1 = {1, 78, 95, 4}, WR2 = {9, 76, 90, 2}, WR3 = {82, 69, 83, 2}, TE = {89, 96, 90, 0}, LT = {74, 93, 75, 0}, C = {58, 78, 70, 0}, RT = {65, 88, 78, 0}, LE = {98, 97, 86, 0}, DT = {95, 78, 84, 5}, RE = {51, 78, 84, 4}, LB1 = {7, 80, 88, 4}, LB2 = {17, 80, 87, 4}, CB1 = {3, 83, 92, 2}, CB2 = {5, 78, 95, 2}, FS = {11, 82, 91, 4}, SS = {31, 76, 94, 2}, K = {14, 75, 60, 0}, P = {6, 82, 60, 0} } },
+	{ id = "LAC", city = "Los Angeles", name = "Surf", conf = "AFC", div = "West", primary = "0080C6", secondary = "FFC20E", helmet = "0080C6", mask = "FFFFFF", pants = "FFC20E", shape = "shield", qb = "Hank Moretti", seed = 116, rat = { QB = {10, 77, 88, 0}, RB = {8, 81, 90, 4}, WR1 = {15, 81, 92, 0}, WR2 = {1, 78, 93, 4}, WR3 = {9, 74, 88, 3}, TE = {88, 68, 84, 0}, LT = {70, 91, 74, 4}, C = {66, 73, 69, 0}, RT = {76, 86, 71, 0}, LE = {52, 86, 84, 5}, DT = {90, 80, 86, 4}, RE = {45, 79, 77, 2}, LB1 = {0, 81, 88, 4}, LB2 = {43, 71, 86, 2}, CB1 = {26, 82, 93, 4}, CB2 = {4, 81, 89, 4}, FS = {23, 83, 87, 4}, SS = {2, 79, 89, 1}, K = {11, 80, 60, 0}, P = {16, 81, 60, 0} } },
+	{ id = "DAL", city = "Dallas", name = "Rustlers", conf = "NFC", div = "East", primary = "003594", secondary = "869397", helmet = "869397", mask = "003594", pants = "869397", shape = "round", qb = "Clay Whitfield", seed = 123, rat = { QB = {4, 91, 84, 3}, RB = {33, 85, 88, 4}, WR1 = {88, 96, 91, 4}, WR2 = {3, 88, 91, 4}, WR3 = {19, 77, 92, 4}, TE = {87, 77, 81, 0}, LT = {73, 90, 71, 4}, C = {78, 74, 74, 2}, RT = {52, 85, 60, 4}, LE = {92, 94, 83, 4}, DT = {7, 77, 85, 4}, RE = {97, 77, 74, 4}, LB1 = {0, 75, 88, 4}, LB2 = {53, 72, 89, 4}, CB1 = {25, 87, 90, 4}, CB2 = {13, 81, 89, 4}, FS = {24, 78, 87, 4}, SS = {1, 74, 90, 3}, K = {17, 82, 60, 0}, P = {5, 79, 60, 0} } },
+	{ id = "NYG", city = "New York", name = "Empire", conf = "NFC", div = "East", primary = "0B2265", secondary = "A71930", helmet = "0B2265", mask = "A5ACAF", pants = "F2F2F2", shape = "diamond", qb = "Nico Barrows", seed = 130, rat = { QB = {18, 73, 85, 0}, RB = {44, 83, 85, 1}, WR1 = {1, 88, 96, 4}, WR2 = {17, 76, 90, 4}, WR3 = {82, 75, 94, 4}, TE = {9, 84, 87, 4}, LT = {78, 85, 68, 4}, C = {65, 70, 68, 2}, RT = {72, 72, 68, 2}, LE = {0, 88, 88, 4}, DT = {98, 84, 70, 5}, RE = {3, 84, 88, 4}, LB1 = {5, 78, 88, 4}, LB2 = {52, 86, 90, 4}, CB1 = {20, 80, 91, 4}, CB2 = {21, 76, 92, 5}, FS = {8, 86, 91, 4}, SS = {27, 77, 87, 4}, K = {34, 75, 60, 0}, P = {15, 76, 60, 0} } },
+	{ id = "PHI", city = "Philadelphia", name = "Liberty", conf = "NFC", div = "East", primary = "004C54", secondary = "A5ACAF", helmet = "004C54", mask = "000000", pants = "A5ACAF", shape = "hex", qb = "Andre Pickett", seed = 137, rat = { QB = {14, 70, 86, 4}, RB = {26, 89, 95, 4}, WR1 = {6, 92, 92, 4}, WR2 = {13, 78, 89, 4}, WR3 = {9, 77, 89, 2}, TE = {88, 89, 86, 0}, LT = {68, 90, 76, 3}, C = {56, 74, 64, 3}, RT = {69, 82, 66, 0}, LE = {98, 86, 82, 4}, DT = {52, 83, 86, 4}, RE = {94, 69, 71, 4}, LB1 = {53, 93, 89, 2}, LB2 = {11, 79, 89, 4}, CB1 = {33, 84, 92, 0}, CB2 = {27, 90, 94, 4}, FS = {29, 75, 87, 1}, SS = {24, 74, 91, 4}, K = {4, 80, 60, 0}, P = {10, 79, 60, 0} } },
+	{ id = "WAS", city = "Washington", name = "Admirals", conf = "NFC", div = "East", primary = "5A1414", secondary = "FFB612", helmet = "5A1414", mask = "FFB612", pants = "FFB612", shape = "badge", qb = "Kofi Daniels", seed = 144, rat = { QB = {5, 80, 91, 3}, RB = {1, 77, 89, 4}, WR1 = {3, 85, 88, 4}, WR2 = {14, 77, 92, 3}, WR3 = {13, 74, 89, 4}, TE = {85, 76, 88, 4}, LT = {75, 73, 75, 5}, C = {71, 75, 68, 0}, RT = {76, 88, 76, 0}, LE = {90, 76, 73, 5}, DT = {98, 80, 88, 5}, RE = {92, 79, 78, 4}, LB1 = {54, 81, 87, 0}, LB2 = {4, 80, 85, 2}, CB1 = {0, 75, 90, 4}, CB2 = {2, 80, 90, 4}, FS = {25, 81, 92, 4}, SS = {39, 73, 85, 5}, K = {19, 74, 60, 0}, P = {10, 74, 60, 0} } },
+	{ id = "CHI", city = "Chicago", name = "Grizzlies", conf = "NFC", div = "North", primary = "0B162A", secondary = "C83803", helmet = "0B162A", mask = "0B162A", pants = "F2F2F2", shape = "shield", qb = "James Kowalski", seed = 151, rat = { QB = {18, 95, 91, 4}, RB = {4, 88, 90, 4}, WR1 = {15, 83, 91, 2}, WR2 = {10, 84, 92, 4}, WR3 = {14, 76, 91, 2}, TE = {84, 82, 86, 0}, LT = {62, 96, 72, 0}, C = {73, 84, 68, 2}, RT = {58, 92, 72, 2}, LE = {98, 81, 87, 3}, DT = {50, 81, 71, 4}, RE = {99, 97, 78, 5}, LB1 = {12, 86, 87, 4}, LB2 = {53, 82, 85, 2}, CB1 = {1, 86, 89, 4}, CB2 = {6, 82, 88, 4}, FS = {31, 77, 92, 0}, SS = {38, 67, 89, 4}, K = {8, 78, 60, 0}, P = {19, 75, 60, 0} } },
+	{ id = "DET", city = "Detroit", name = "Motors", conf = "NFC", div = "North", primary = "0076B6", secondary = "B0B7BC", helmet = "B0B7BC", mask = "0076B6", pants = "B0B7BC", shape = "round", qb = "Sam Gorski", seed = 158, rat = { QB = {16, 87, 74, 0}, RB = {0, 98, 98, 4}, WR1 = {14, 95, 90, 2}, WR2 = {1, 86, 98, 4}, WR3 = {18, 74, 91, 0}, TE = {87, 90, 86, 0}, LT = {58, 98, 73, 2}, C = {76, 77, 71, 0}, RT = {69, 80, 73, 0}, LE = {91, 78, 75, 3}, DT = {54, 87, 74, 4}, RE = {8, 77, 82, 4}, LB1 = {46, 86, 85, 0}, LB2 = {55, 75, 85, 4}, CB1 = {4, 81, 89, 4}, CB2 = {21, 76, 88, 4}, FS = {31, 88, 88, 4}, SS = {6, 68, 91, 4}, K = {39, 76, 60, 0}, P = {3, 79, 60, 0} } },
+	{ id = "GB", city = "Green Bay", name = "Lumberjacks", conf = "NFC", div = "North", primary = "203731", secondary = "FFB612", helmet = "FFB612", mask = "203731", pants = "FFB612", shape = "diamond", qb = "Elliot Strand", seed = 165, rat = { QB = {10, 90, 85, 4}, RB = {8, 87, 90, 4}, WR1 = {0, 83, 95, 4}, WR2 = {9, 87, 96, 2}, WR3 = {83, 70, 90, 4}, TE = {85, 87, 88, 0}, LT = {65, 73, 60, 4}, C = {77, 75, 71, 2}, RT = {71, 71, 64, 4}, LE = {1, 98, 89, 4}, DT = {98, 80, 74, 5}, RE = {95, 78, 80, 4}, LB1 = {56, 80, 89, 4}, LB2 = {44, 78, 84, 4}, CB1 = {25, 79, 92, 4}, CB2 = {24, 77, 91, 4}, FS = {29, 92, 88, 4}, SS = {33, 87, 86, 2}, K = {28, 74, 60, 0}, P = {19, 74, 60, 0} } },
+	{ id = "MIN", city = "Minnesota", name = "Frost", conf = "NFC", div = "North", primary = "4F2683", secondary = "FFC62F", helmet = "4F2683", mask = "4F2683", pants = "FFC62F", shape = "hex", qb = "Rory Bjornsen", seed = 172, rat = { QB = {8, 78, 69, 0}, RB = {27, 80, 89, 4}, WR1 = {18, 97, 91, 4}, WR2 = {3, 83, 90, 4}, WR3 = {14, 81, 88, 4}, TE = {87, 83, 83, 0}, LT = {71, 90, 73, 4}, C = {76, 77, 58, 0}, RT = {75, 88, 76, 1}, LE = {43, 85, 86, 0}, DT = {61, 85, 79, 4}, RE = {15, 83, 90, 4}, LB1 = {51, 91, 87, 0}, LB2 = {55, 78, 88, 2}, CB1 = {7, 89, 92, 2}, CB2 = {2, 87, 96, 4}, FS = {44, 82, 88, 4}, SS = {22, 87, 86, 0}, K = {16, 84, 60, 0}, P = {19, 73, 60, 0} } },
+	{ id = "ATL", city = "Atlanta", name = "Talons", conf = "NFC", div = "South", primary = "A71930", secondary = "000000", helmet = "000000", mask = "000000", pants = "F2F2F2", shape = "badge", qb = "Malik Kensington", seed = 179, rat = { QB = {9, 74, 84, 4}, RB = {7, 97, 96, 3}, WR1 = {5, 93, 88, 3}, WR2 = {4, 77, 92, 4}, WR3 = {14, 73, 90, 5}, TE = {8, 79, 90, 4}, LT = {63, 94, 76, 0}, C = {65, 80, 63, 3}, RT = {70, 87, 70, 0}, LE = {27, 79, 90, 4}, DT = {95, 82, 76, 5}, RE = {90, 74, 76, 4}, LB1 = {0, 80, 88, 4}, LB2 = {45, 69, 89, 4}, CB1 = {24, 88, 91, 4}, CB2 = {12, 75, 88, 3}, FS = {31, 77, 86, 3}, SS = {23, 69, 87, 4}, K = {6, 83, 60, 0}, P = {16, 78, 60, 0} } },
+	{ id = "CAR", city = "Carolina", name = "Prowlers", conf = "NFC", div = "South", primary = "0085CA", secondary = "101820", helmet = "A5ACAF", mask = "101820", pants = "F2F2F2", shape = "shield", qb = "Bryce Calloway", seed = 186, rat = { QB = {9, 82, 87, 2}, RB = {30, 86, 91, 4}, WR1 = {4, 87, 89, 2}, WR2 = {18, 78, 91, 2}, WR3 = {13, 73, 90, 4}, TE = {82, 74, 86, 2}, LT = {68, 76, 67, 4}, C = {50, 73, 65, 2}, RT = {63, 78, 63, 4}, LE = {95, 96, 75, 5}, DT = {5, 82, 87, 1}, RE = {11, 75, 82, 4}, LB1 = {55, 87, 86, 4}, LB2 = {3, 72, 82, 3}, CB1 = {8, 87, 91, 4}, CB2 = {26, 74, 88, 4}, FS = {7, 81, 89, 3}, SS = {21, 75, 89, 4}, K = {10, 76, 60, 0}, P = {6, 74, 60, 0} } },
+	{ id = "NO", city = "New Orleans", name = "Krewe", conf = "NFC", div = "South", primary = "101820", secondary = "D3BC8D", helmet = "D3BC8D", mask = "101820", pants = "D3BC8D", shape = "round", qb = "Theo Boudreaux", seed = 193, rat = { QB = {6, 80, 87, 0}, RB = {3, 82, 92, 4}, WR1 = {12, 89, 93, 4}, WR2 = {14, 77, 90, 2}, WR3 = {18, 70, 94, 2}, TE = {83, 80, 86, 4}, LT = {78, 87, 73, 2}, C = {75, 76, 68, 2}, RT = {76, 77, 67, 0}, LE = {99, 91, 85, 4}, DT = {94, 79, 76, 4}, RE = {96, 79, 85, 4}, LB1 = {55, 83, 85, 0}, LB2 = {20, 75, 84, 0}, CB1 = {1, 76, 90, 4}, CB2 = {22, 78, 88, 4}, FS = {21, 80, 90, 4}, SS = {23, 75, 88, 3}, K = {39, 73, 60, 0}, P = {17, 75, 60, 0} } },
+	{ id = "TB", city = "Tampa Bay", name = "Cannons", conf = "NFC", div = "South", primary = "D50A0A", secondary = "34302B", helmet = "34302B", mask = "34302B", pants = "F2F2F2", shape = "diamond", qb = "Mason Ruelas", seed = 200, rat = { QB = {6, 77, 87, 0}, RB = {7, 90, 89, 4}, WR1 = {14, 80, 88, 4}, WR2 = {2, 80, 90, 4}, WR3 = {17, 72, 92, 4}, TE = {88, 75, 81, 0}, LT = {78, 94, 76, 1}, C = {69, 77, 70, 0}, RT = {67, 84, 66, 0}, LE = {50, 92, 79, 2}, DT = {3, 78, 84, 4}, RE = {0, 79, 89, 5}, LB1 = {34, 80, 88, 0}, LB2 = {45, 77, 88, 4}, CB1 = {27, 83, 93, 1}, CB2 = {25, 81, 94, 4}, FS = {31, 93, 93, 3}, SS = {29, 67, 86, 1}, K = {4, 81, 60, 0}, P = {9, 77, 60, 0} } },
+	{ id = "ARI", city = "Arizona", name = "Redtails", conf = "NFC", div = "West", primary = "97233F", secondary = "FFB612", helmet = "FFFFFF", mask = "000000", pants = "FFB612", shape = "hex", qb = "Kyren Mays", seed = 207, rat = { QB = {19, 68, 79, 0}, RB = {22, 81, 85, 2}, WR1 = {80, 67, 90, 1}, WR2 = {82, 69, 89, 3}, WR3 = {81, 74, 93, 4}, TE = {85, 99, 88, 0}, LT = {70, 87, 73, 4}, C = {73, 79, 68, 2}, RT = {72, 84, 72, 0}, LE = {10, 85, 85, 4}, DT = {97, 77, 81, 4}, RE = {25, 76, 88, 2}, LB1 = {1, 81, 86, 4}, LB2 = {50, 73, 86, 0}, CB1 = {21, 77, 88, 4}, CB2 = {2, 77, 89, 4}, FS = {3, 88, 90, 4}, SS = {36, 66, 92, 4}, K = {38, 75, 60, 0}, P = {12, 74, 60, 0} } },
+	{ id = "LAR", city = "Los Angeles", name = "Stars", conf = "NFC", div = "West", primary = "003594", secondary = "FFA300", helmet = "003594", mask = "003594", pants = "FFA300", shape = "badge", qb = "Colby Hartman", seed = 214, rat = { QB = {9, 97, 77, 0}, RB = {23, 91, 88, 3}, WR1 = {6, 68, 87, 4}, WR2 = {4, 72, 86, 3}, WR3 = {88, 72, 89, 2}, TE = {89, 76, 82, 0}, LT = {69, 89, 69, 4}, C = {73, 83, 65, 2}, RT = {77, 85, 63, 2}, LE = {99, 94, 83, 4}, DT = {91, 85, 74, 4}, RE = {0, 85, 92, 4}, LB1 = {53, 83, 82, 0}, LB2 = {48, 78, 84, 4}, CB1 = {22, 96, 93, 4}, CB2 = {35, 81, 92, 4}, FS = {3, 83, 89, 4}, SS = {5, 79, 86, 5}, K = {19, 75, 60, 0}, P = {42, 80, 60, 0} } },
+	{ id = "SF", city = "San Francisco", name = "Miners", conf = "NFC", div = "West", primary = "AA0000", secondary = "B3995D", helmet = "B3995D", mask = "AA0000", pants = "B3995D", shape = "shield", qb = "Luke Petrakis", seed = 221, rat = { QB = {13, 92, 86, 0}, RB = {23, 97, 90, 0}, WR1 = {5, 91, 88, 3}, WR2 = {19, 80, 91, 4}, WR3 = {84, 74, 92, 4}, TE = {85, 97, 87, 0}, LT = {71, 97, 78, 5}, C = {68, 86, 71, 0}, RT = {77, 85, 61, 1}, LE = {97, 92, 80, 0}, DT = {99, 89, 81, 3}, RE = {92, 77, 76, 5}, LB1 = {54, 98, 87, 3}, LB2 = {57, 85, 85, 4}, CB1 = {2, 82, 90, 4}, CB2 = {0, 78, 90, 4}, FS = {27, 74, 86, 4}, SS = {36, 76, 92, 3}, K = {18, 77, 60, 0}, P = {15, 77, 60, 4} } },
+	{ id = "SEA", city = "Seattle", name = "Orcas", conf = "NFC", div = "West", primary = "002244", secondary = "69BE28", helmet = "002244", mask = "A5ACAF", pants = "69BE28", shape = "round", qb = "Drew Halvorsen", seed = 228, rat = { QB = {14, 84, 82, 0}, RB = {26, 83, 88, 3}, WR1 = {11, 99, 93, 3}, WR2 = {10, 82, 87, 0}, WR3 = {22, 78, 95, 4}, TE = {88, 75, 78, 0}, LT = {72, 84, 74, 0}, C = {56, 95, 73, 0}, RT = {67, 85, 73, 4}, LE = {99, 89, 77, 4}, DT = {0, 87, 84, 4}, RE = {91, 85, 77, 4}, LB1 = {13, 85, 87, 4}, LB2 = {48, 75, 85, 4}, CB1 = {21, 94, 91, 4}, CB2 = {29, 77, 89, 4}, FS = {3, 86, 94, 4}, SS = {39, 75, 90, 1}, K = {5, 82, 60, 0}, P = {4, 85, 60, 0} } },
+}
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="8">
         <Properties>
           <string name="Name">Teams</string>
           <string name="Source"><![CDATA[-- RFL 27 teams + preset rosters (all names are made up)
@@ -242,11 +409,6 @@ Teams.GROUP = {
 	K = "K", P = "K",
 }
 
-local SPD = { QB = 74, RB = 89, WR = 91, TE = 80, OL = 58, DL = 72, LB = 81, CB = 92, S = 88, K = 62 }
-local NUMS = {
-	QB = { 1, 19 }, RB = { 20, 39 }, WR = { 10, 19, 80, 89 }, TE = { 80, 89 }, OL = { 60, 79 },
-	DL = { 90, 99 }, LB = { 40, 59 }, CB = { 20, 39 }, S = { 20, 49 }, K = { 1, 19 },
-}
 
 local FIRST = {
 	"Jalen", "Marcus", "Tyler", "Darnell", "Cody", "Andre", "Brandon", "Chris", "Deon", "Evan", "Grant", "Hunter",
@@ -264,101 +426,34 @@ local LAST = {
 	"Knox", "Lyons", "McBride", "Nwosu", "Okafor", "Pettway",
 }
 
--- stars: slot = { first, last, number, ovr, spd }
-Teams.list = {
-	{
-		id = "CHI", city = "Chicago", name = "Grizzlies", primary = "0B1F3A", secondary = "E8601C", helmet = "0B1F3A",
-		mask = "E8601C", pants = "F2F2F2", base = 84, seed = 11,
-		stars = {
-			QB = { "James", "Kowalski", 12, 88, 74 }, RB = { "Marcus", "Bell", 28, 84, 91 },
-			WR1 = { "Tyrell", "Banks", 11, 87, 94 }, TE = { "Nate", "Duffy", 85, 82, 80 },
-			RE = { "Jaylen", "Okoro", 94, 87, 80 }, LB1 = { "Dom", "Rizzo", 54, 90, 84 },
-			CB1 = { "Andre", "Wells", 23, 85, 94 }, K = { "Eli", "Sandoval", 3, 86, 60 },
-		},
-	},
-	{
-		id = "MIL", city = "Milwaukee", name = "Thunder", primary = "1E4D2B", secondary = "EEE1C6", helmet = "1E4D2B",
-		mask = "EEE1C6", pants = "EEE1C6", base = 83, seed = 23,
-		stars = {
-			QB = { "Cole", "Brandt", 7, 85, 80 }, RB = { "Isaiah", "Moody", 22, 86, 93 },
-			WR1 = { "Jalen", "Pierce", 1, 89, 95 }, RE = { "Andre", "Okafor", 91, 91, 82 },
-			LB1 = { "Gus", "Lindqvist", 50, 84, 80 }, CB1 = { "Rashad", "Greer", 24, 84, 93 },
-			K = { "Tomas", "Brekke", 6, 83, 60 },
-		},
-	},
-	{
-		id = "NYK", city = "New York", name = "Knights", primary = "1C3F94", secondary = "C8102E", helmet = "1C3F94",
-		mask = "B0B7BC", pants = "B0B7BC", base = 84, seed = 37,
-		stars = {
-			QB = { "Ryan", "Castellano", 9, 90, 76 }, RB = { "Devon", "Hightower", 26, 83, 90 },
-			WR1 = { "Kendrick", "Ames", 13, 86, 93 }, WR2 = { "Leo", "Marchetti", 17, 82, 88 },
-			LE = { "Marquis", "Stone", 97, 88, 79 }, CB1 = { "Darius", "Pope", 21, 88, 95 },
-			FS = { "Cal", "Whitaker", 31, 85, 90 }, K = { "Owen", "Pike", 4, 82, 60 },
-		},
-	},
-	{
-		id = "LAS", city = "Los Angeles", name = "Surge", primary = "4B1F7A", secondary = "F2B81C", helmet = "4B1F7A",
-		mask = "F2B81C", pants = "F2B81C", base = 84, seed = 41,
-		stars = {
-			QB = { "Malik", "Rivers", 4, 87, 88 }, RB = { "Zeke", "Navarro", 30, 85, 92 },
-			WR1 = { "Trey", "Holloway", 3, 88, 96 }, TE = { "Brock", "Hansen", 87, 84, 78 },
-			DT = { "Tui", "Faleolo", 99, 89, 72 }, LB1 = { "Javon", "Pryor", 45, 86, 86 },
-			CB1 = { "Kai", "Morales", 2, 86, 96 }, K = { "Aldo", "Ferreira", 8, 84, 60 },
-		},
-	},
-	{
-		id = "DAL", city = "Dallas", name = "Outlaws", primary = "13294B", secondary = "A5ACAF", helmet = "A5ACAF",
-		mask = "13294B", pants = "A5ACAF", base = 83, seed = 53,
-		stars = {
-			QB = { "Hunter", "Boone", 8, 86, 72 }, RB = { "Caleb", "Ruiz", 34, 87, 90 },
-			WR1 = { "DeShawn", "Fox", 88, 86, 92 }, RE = { "Trent", "Mayfield", 90, 88, 81 },
-			LB1 = { "Bo", "Kincaid", 52, 85, 82 }, CB1 = { "Isaiah", "Carter", 20, 87, 94 },
-			K = { "Wade", "Jessup", 2, 85, 60 },
-		},
-	},
-	{
-		id = "MIA", city = "Miami", name = "Riptide", primary = "00849A", secondary = "F26A21", helmet = "F4F4F4",
-		mask = "00849A", pants = "F4F4F4", base = 81, seed = 67,
-		stars = {
-			QB = { "Luca", "Moretti", 10, 84, 79 }, RB = { "Andre", "Sol", 25, 83, 94 },
-			WR1 = { "Dameon", "Price", 14, 87, 97 }, WR2 = { "Jace", "Lowell", 19, 83, 91 },
-			LE = { "Omari", "Kent", 95, 85, 80 }, CB1 = { "Tavon", "Reece", 27, 85, 95 },
-			SS = { "Nico", "Duarte", 33, 84, 89 }, K = { "Mateo", "Vega", 5, 82, 60 },
-		},
-	},
-	{
-		id = "DET", city = "Detroit", name = "Motors", primary = "15171C", secondary = "4F8FCC", helmet = "15171C",
-		mask = "4F8FCC", pants = "4F8FCC", base = 82, seed = 79,
-		stars = {
-			QB = { "Sam", "Whitfield", 16, 83, 73 }, RB = { "Jerome", "Gaines", 32, 88, 86 },
-			WR1 = { "Corey", "Lake", 80, 85, 91 }, TE = { "Erik", "Sorensen", 86, 85, 76 },
-			DT = { "Moses", "Adeyemi", 98, 90, 74 }, LB1 = { "Grant", "Kowal", 56, 84, 83 },
-			CB1 = { "Remy", "Battle", 29, 83, 93 }, K = { "Felix", "Hart", 1, 81, 60 },
-		},
-	},
-	{
-		id = "SEA", city = "Seattle", name = "Orcas", primary = "0C2340", secondary = "7AC143", helmet = "0C2340",
-		mask = "7AC143", pants = "A2AAAD", base = 83, seed = 83,
-		stars = {
-			QB = { "Drew", "Halvorsen", 5, 87, 82 }, RB = { "Kenji", "Watanabe", 21, 84, 92 },
-			WR1 = { "Amari", "Dubose", 15, 88, 94 }, WR2 = { "Silas", "Grant", 82, 83, 90 },
-			RE = { "Tyson", "Mbeki", 93, 86, 83 }, FS = { "Jordan", "Eckert", 37, 88, 91 },
-			CB1 = { "Malcolm", "Drake", 26, 86, 95 }, K = { "Rhys", "Calder", 9, 85, 60 },
-		},
-	},
-}
+-- 32 teams: real cities, real colors + Madden 27 ratings, made-up names
+local DATA = require(script.Parent:WaitForChild("TeamData"))
+Teams.list = DATA
 
 Teams.byId = {}
 for _, t in Teams.list do
 	Teams.byId[t.id] = t
 end
 
+Teams.DIVS = {}
+for _, conf in { "AFC", "NFC" } do
+	for _, dv in { "East", "North", "South", "West" } do
+		local list = {}
+		for _, t in Teams.list do
+			if t.conf == conf and t.div == dv then
+				table.insert(list, t)
+			end
+		end
+		table.insert(Teams.DIVS, { name = conf .. " " .. string.upper(dv), teams = list })
+	end
+end
+
 -- tiny deterministic RNG so every team always has the same players
 local function makeRng(seed: number)
-	local s = seed * 7919 + 13
+	local st = seed * 7919 + 13
 	return function(lo: number, hi: number): number
-		s = (s * 1103515245 + 12345) % 2147483648
-		return lo + (s % (hi - lo + 1))
+		st = (st * 1103515245 + 12345) % 2147483648
+		return lo + (st % (hi - lo + 1))
 	end
 end
 
@@ -400,58 +495,33 @@ end
 
 local function buildRoster(t)
 	local r = makeRng(t.seed)
-	local used = {}
 	local roster = {}
-	local function pickNum(g: string): number
-		local rng = NUMS[g]
-		for _ = 1, 60 do
-			local n
-			if #rng == 4 and r(0, 1) == 1 then
-				n = r(rng[3], rng[4])
-			else
-				n = r(rng[1], rng[2])
-			end
-			if not used[n] then
-				used[n] = true
-				return n
-			end
-		end
-		for n = 1, 99 do
-			if not used[n] then
-				used[n] = true
-				return n
-			end
-		end
-		return 0
-	end
-	-- reserve star numbers first
-	for _, s in t.stars do
-		used[s[3]] = true
-	end
 	local slots = {}
 	for _, s in Teams.OFF do table.insert(slots, s) end
 	for _, s in Teams.DEF do table.insert(slots, s) end
 	for _, s in Teams.SPEC do table.insert(slots, s) end
+	local usedNames = {}
 	for i, slot in slots do
 		local g = Teams.GROUP[slot]
-		local star = t.stars[slot]
+		local rt = t.rat[slot]
 		local p = { slot = slot, group = g, pos = Teams.LABEL[slot], team = t.id }
-		if star then
-			p.first, p.last, p.num, p.ovr, p.spd = star[1], star[2], star[3], star[4], star[5]
+		if slot == "QB" then
+			local sp = string.find(t.qb, " ")
+			p.first, p.last = string.sub(t.qb, 1, sp - 1), string.sub(t.qb, sp + 1)
 		else
-			p.first = FIRST[r(1, #FIRST)]
-			p.last = LAST[r(1, #LAST)]
-			p.num = pickNum(g)
-			p.ovr = clamp(t.base + r(-9, 2), 64, 92)
-			p.spd = clamp(SPD[g] + r(-5, 5), 50, 97)
-			if slot == "P" then
-				p.ovr = clamp(t.base + r(-6, 0), 70, 88)
+			for _ = 1, 20 do
+				p.first = FIRST[r(1, #FIRST)]
+				p.last = LAST[r(1, #LAST)]
+				if not usedNames[p.last] then
+					break
+				end
 			end
 		end
-		-- skin tone index 1..6 (deterministic per player)
-		p.skin = r(1, 6)
+		usedNames[p.last] = true
+		p.num, p.ovr, p.spd = rt[1], rt[2], rt[3]
+		p.skin = math.clamp(rt[4] + 1, 1, 6)
 		if g == "K" then
-			p.skin = r(1, 3)
+			p.spd = clamp(55 + r(0, 10), 50, 70)
 		end
 		p.id = t.id .. "_" .. slot .. "_" .. i
 		p.at = Teams.attrs(p)
@@ -474,7 +544,7 @@ for _, t in Teams.list do
 		n += 1
 	end
 	t.def = math.floor(sum / n + 0.5)
-	t.ovr = math.floor((t.off + t.def) / 2 + 1.5)
+	t.ovr = math.floor((t.off * 0.55 + t.def * 0.45) + 0.5)
 end
 
 function Teams.fullName(t): string
@@ -486,13 +556,30 @@ function Teams.short(p): string
 end
 
 -- uniform colors (hex strings); home = dark jerseys, away = white
+local function lum(h: string): number
+	local r, g, b = tonumber(string.sub(h, 1, 2), 16) or 0, tonumber(string.sub(h, 3, 4), 16) or 0, tonumber(string.sub(h, 5, 6), 16) or 0
+	return (0.299 * r + 0.587 * g + 0.114 * b) / 255
+end
+Teams.lum = lum
+
+-- text color that reads on a team color
+function Teams.ink(h: string): string
+	return if lum(h) > 0.62 then "111318" else "FFFFFF"
+end
+
+-- uniform colors (hex strings); home = color jerseys, away = white
 function Teams.uniform(t, home: boolean)
+	local stripe = if t.helmet == t.secondary then t.primary else t.secondary
+	if lum(t.helmet) > 0.85 then
+		stripe = t.primary
+	end
+	local numCol = if lum(t.primary) < 0.25 and lum(t.secondary) > 0.3 then t.secondary else "FFFFFF"
 	if home then
-		return { jersey = t.primary, num = t.secondary, numStroke = "FFFFFF", helmet = t.helmet, mask = t.mask,
-			stripe = t.secondary, pants = t.pants, socks = t.primary, gloves = t.secondary }
+		return { jersey = t.primary, num = numCol, numStroke = if numCol == "FFFFFF" then t.secondary else "FFFFFF", helmet = t.helmet, mask = t.mask,
+			stripe = stripe, pants = t.pants, socks = t.primary, gloves = if lum(t.secondary) > 0.2 then t.secondary else "1A1C22", trim = t.secondary }
 	end
 	return { jersey = "F4F4F4", num = t.primary, numStroke = t.secondary, helmet = t.helmet, mask = t.mask,
-		stripe = t.secondary, pants = t.pants, socks = t.primary, gloves = t.primary }
+		stripe = stripe, pants = t.pants, socks = t.primary, gloves = t.primary, trim = t.primary }
 end
 
 return Teams
@@ -501,11 +588,11 @@ return Teams
       </Item>
     </Item>
   </Item>
-  <Item class="ServerScriptService" referent="7">
+  <Item class="ServerScriptService" referent="9">
     <Properties>
       <string name="Name">ServerScriptService</string>
     </Properties>
-    <Item class="Script" referent="8">
+    <Item class="Script" referent="10">
       <Properties>
         <string name="Name">RFLServer</string>
         <token name="RunContext">0</token>
@@ -516,7 +603,7 @@ require(script:WaitForChild("Game"))
 print("RFL 27 server ready")
 ]]></string>
       </Properties>
-      <Item class="ModuleScript" referent="9">
+      <Item class="ModuleScript" referent="11">
         <Properties>
           <string name="Name">Field</string>
           <string name="Source"><![CDATA[-- Builds the stadium: field, lines, numbers, end zones, goalposts, stands, crowd, lights, jumbotrons
@@ -529,9 +616,12 @@ local YD, GOAL, BACK, HW = C.YD, C.GOAL, C.BACK, C.HALFW
 
 local folder: Folder
 local crowd: { BasePart } = {}
+local crowdHeads: { BasePart } = {}
+local ribbons: { TextLabel } = {}
+local lightParts: { BasePart } = {}
 local endzones = {}
-local midLogo: TextLabel
-local midRing: Frame
+local midGui: SurfaceGui
+local Logo = require(RS.RFL:WaitForChild("Logo"))
 local boards = {}
 local losLine: Part
 local ltgLine: Part
@@ -584,57 +674,47 @@ local function text(parent: Instance, t: string, font: Font, color: Color3, size
 	return l
 end
 
+local fx = {}
 local function lighting()
-	Lighting.ClockTime = 17.75
-	Lighting.GeographicLatitude = 35
-	Lighting.Brightness = 2.6
-	Lighting.Ambient = Color3.fromRGB(70, 66, 80)
-	Lighting.OutdoorAmbient = Color3.fromRGB(150, 140, 150)
-	Lighting.EnvironmentDiffuseScale = 1
-	Lighting.EnvironmentSpecularScale = 1
-	Lighting.GlobalShadows = true
-	Lighting.ShadowSoftness = 0.25
 	for _, c in Lighting:GetChildren() do
-		if c:IsA("PostEffect") or c:IsA("Atmosphere") or c:IsA("Sky") then
+		if c:IsA("PostEffect") or c:IsA("Atmosphere") or c:IsA("Sky") or c:IsA("Clouds") then
 			c:Destroy()
 		end
 	end
-	local atm = Instance.new("Atmosphere")
-	atm.Density = 0.28
-	atm.Offset = 0.2
-	atm.Color = Color3.fromRGB(214, 176, 150)
-	atm.Decay = Color3.fromRGB(110, 84, 120)
-	atm.Glare = 0.35
-	atm.Haze = 1.4
-	atm.Parent = Lighting
-	local bloom = Instance.new("BloomEffect")
-	bloom.Intensity = 0.7
-	bloom.Size = 28
-	bloom.Threshold = 1.6
-	bloom.Parent = Lighting
-	local rays = Instance.new("SunRaysEffect")
-	rays.Intensity = 0.08
-	rays.Spread = 0.7
-	rays.Parent = Lighting
-	local cc = Instance.new("ColorCorrectionEffect")
-	cc.Saturation = 0.14
-	cc.Contrast = 0.1
-	cc.Brightness = 0.01
-	cc.TintColor = Color3.fromRGB(255, 246, 236)
-	cc.Parent = Lighting
+	fx.atm = Instance.new("Atmosphere")
+	fx.atm.Parent = Lighting
+	fx.bloom = Instance.new("BloomEffect")
+	fx.bloom.Parent = Lighting
+	fx.rays = Instance.new("SunRaysEffect")
+	fx.rays.Parent = Lighting
+	fx.cc = Instance.new("ColorCorrectionEffect")
+	fx.cc.Parent = Lighting
+	fx.dof = Instance.new("DepthOfFieldEffect")
+	fx.dof.FarIntensity = 0.12
+	fx.dof.FocusDistance = 80
+	fx.dof.InFocusRadius = 120
+	fx.dof.NearIntensity = 0
+	fx.dof.Parent = Lighting
+	Lighting.GlobalShadows = true
+	Lighting.ShadowSoftness = 0.2
+	Lighting.EnvironmentDiffuseScale = 1
+	Lighting.EnvironmentSpecularScale = 1
 end
 
 local function turf()
 	local g1, g2 = Color3.fromRGB(58, 122, 52), Color3.fromRGB(50, 110, 46)
+	fx.turf = {}
 	-- 5-yard stripes across the 100 yards
 	for i = 0, 19 do
 		local z0 = -GOAL + i * 5 * YD
-		block({ Name = "Turf", Size = Vector3.new(HW * 2, 1, 5 * YD), Position = Vector3.new(0, -0.5, z0 + 2.5 * YD),
+		local tp = block({ Name = "Turf", Size = Vector3.new(HW * 2, 1, 5 * YD), Position = Vector3.new(0, -0.5, z0 + 2.5 * YD),
 			Color = if i % 2 == 0 then g1 else g2, Material = Enum.Material.Grass })
+		table.insert(fx.turf, { part = tp, base = tp.Color })
 	end
 	-- surround
-	block({ Name = "Apron", Size = Vector3.new(HW * 2 + 40, 1, BACK * 2 + 40), Position = Vector3.new(0, -0.52, 0),
+	local apron = block({ Name = "Apron", Size = Vector3.new(HW * 2 + 40, 1, BACK * 2 + 40), Position = Vector3.new(0, -0.52, 0),
 		Color = Color3.fromRGB(44, 96, 42), Material = Enum.Material.Grass })
+	table.insert(fx.turf, { part = apron, base = apron.Color })
 	-- sideline + end line border
 	local white = Color3.fromRGB(245, 245, 245)
 	for _, sx in { -1, 1 } do
@@ -650,7 +730,7 @@ local function turf()
 	for y = 1, 99 do
 		if y % 5 ~= 0 then
 			local z = -GOAL + y * YD
-			for _, x in { -HW + 1, HW - 1, -7.7, 7.7 } do
+			for _, x in { -HW + 1, HW - 1, -3.1 * YD, 3.1 * YD } do
 				deco({ Size = Vector3.new(1.6, 0.05, 0.22), Position = Vector3.new(x, 0.026, z), Color = white })
 			end
 		end
@@ -660,7 +740,7 @@ local function turf()
 		local n = if y <= 50 then y else 100 - y
 		local z = -GOAL + y * YD
 		for _, sx in { -1, 1 } do
-			local p = deco({ Size = Vector3.new(14, 0.05, 7), Position = Vector3.new(sx * (HW - 24), 0.028, z), Transparency = 1 })
+			local p = deco({ Size = Vector3.new(14, 0.05, 7), Position = Vector3.new(sx * (HW - 9 * YD), 0.028, z), Transparency = 1 })
 			p.CFrame = CFrame.new(p.Position) * CFrame.Angles(0, if sx < 0 then -math.pi / 2 else math.pi / 2, 0)
 			p.Size = Vector3.new(7, 0.05, 14)
 			local g = sgui(p, Enum.NormalId.Top, 20)
@@ -672,30 +752,26 @@ local function turf()
 		local sgn = if side == "home" then -1 else 1
 		local ez = block({ Name = "EndZone", Size = Vector3.new(HW * 2, 1, 10 * YD - 0.9), Position = Vector3.new(0, -0.5, sgn * (GOAL + 5 * YD)),
 			Color = Color3.fromRGB(30, 60, 120), Material = Enum.Material.Grass })
-		local tp = deco({ Size = Vector3.new(HW * 2 - 12, 0.05, 10 * YD - 6), Position = Vector3.new(0, 0.03, sgn * (GOAL + 5 * YD)), Transparency = 1 })
+		local tp = deco({ Size = Vector3.new(HW * 2 - 15 * YD, 0.05, 10 * YD - 8), Position = Vector3.new(0, 0.03, sgn * (GOAL + 5 * YD)), Transparency = 1 })
 		tp.CFrame = CFrame.new(tp.Position) * CFrame.Angles(0, if sgn < 0 then math.pi else 0, 0)
 		local g = sgui(tp, Enum.NormalId.Top, 12)
 		local lbl = text(g, "HOME", HEAVY, white)
 		lbl.TextStrokeTransparency = 0.6
 		endzones[side] = { part = ez, label = lbl }
 	end
-	-- midfield logo
-	local mp = deco({ Size = Vector3.new(26, 0.05, 26), Position = Vector3.new(0, 0.03, 0), Transparency = 1 })
-	local g = sgui(mp, Enum.NormalId.Top, 16)
-	local ring = Instance.new("Frame")
-	ring.Size = UDim2.fromScale(1, 1)
-	ring.BackgroundColor3 = Color3.fromRGB(20, 30, 60)
-	ring.BackgroundTransparency = 0.1
-	ring.Parent = g
-	local cr = Instance.new("UICorner")
-	cr.CornerRadius = UDim.new(0.5, 0)
-	cr.Parent = ring
-	local st = Instance.new("UIStroke")
-	st.Thickness = 10
-	st.Color = white
-	st.Parent = ring
-	midRing = ring
-	midLogo = text(ring, "RFL", HEAVY, white, UDim2.fromScale(0.8, 0.5), UDim2.fromScale(0.1, 0.25))
+	-- midfield logo (filled in by Field.paint)
+	local mp = deco({ Size = Vector3.new(11 * YD, 0.05, 11 * YD), Position = Vector3.new(0, 0.03, 0), Transparency = 1 })
+	midGui = sgui(mp, Enum.NormalId.Top, 14)
+	-- end zone logos
+	for _, side in { "home", "away" } do
+		local sgn = if side == "home" then -1 else 1
+		for _, sx in { -1, 1 } do
+			local lp = deco({ Size = Vector3.new(6 * YD, 0.05, 6 * YD), Position = Vector3.new(sx * (HW - 6 * YD), 0.035, sgn * (GOAL + 5 * YD)), Transparency = 1 })
+			lp.CFrame = CFrame.new(lp.Position) * CFrame.Angles(0, if sgn < 0 then math.pi else 0, 0)
+			endzones[side].logos = endzones[side].logos or {}
+			table.insert(endzones[side].logos, sgui(lp, Enum.NormalId.Top, 14))
+		end
+	end
 end
 
 local function goalposts()
@@ -715,49 +791,74 @@ local function goalposts()
 end
 
 local function stands()
-	local concrete = Color3.fromRGB(70, 72, 80)
-	local seat = Color3.fromRGB(32, 36, 48)
-	local rows = 9
+	local concrete = Color3.fromRGB(64, 66, 76)
+	local seat = Color3.fromRGB(30, 34, 46)
+	local rows = 8
 	local rng = Random.new(27)
-	local function person(pos: Vector3)
-		local h = 1.7 + rng:NextNumber() * 0.5
-		local p = deco({ Name = "Fan", Size = Vector3.new(1.3, h, 1.0), Position = pos + Vector3.new(0, h / 2, 0) })
-		table.insert(crowd, p)
+	local SKINS = { Color3.fromHex("FFDBAC"), Color3.fromHex("F1C27D"), Color3.fromHex("E0AC69"), Color3.fromHex("C68642"), Color3.fromHex("8D5524"), Color3.fromHex("5C3A1E") }
+	-- a fan = shirt block + head (lower bowl), single block in the upper deck
+	local function fan(pos: Vector3, facing: Vector3, upper: boolean)
+		if rng:NextNumber() > (if upper then 0.8 else 0.9) then
+			return
+		end
+		local stand = rng:NextNumber() < 0.45
+		local h = (if stand then 2.1 else 1.5) + rng:NextNumber() * 0.25
+		local body = deco({ Name = "Fan", Size = Vector3.new(1.35, h, 0.9) })
+		body.CFrame = CFrame.lookAt(pos + Vector3.new(0, h / 2, 0), pos + Vector3.new(0, h / 2, 0) + facing)
+		table.insert(crowd, body)
+		if not upper then
+			local head = deco({ Name = "FanHead", Size = Vector3.new(0.8, 0.8, 0.8), Shape = Enum.PartType.Ball, Color = SKINS[rng:NextInteger(1, 6)] })
+			head.Position = pos + Vector3.new(0, h + 0.4, 0)
+			table.insert(crowdHeads, head)
+		end
 	end
-	-- sidelines (long sides)
-	for _, sx in { -1, 1 } do
-		local x0 = HW + 22
-		for r = 0, rows - 1 do
-			local x = sx * (x0 + r * 4)
+	local function bowl(isSide: boolean, sgn: number, r0: number, nrows: number, x0: number, upper: boolean)
+		for r = r0, r0 + nrows - 1 do
 			local top = 3 + r * 2.6
-			block({ Name = "Tier", Size = Vector3.new(4, top, BACK * 2 + 40), Position = Vector3.new(x, top / 2 - 0.5, 0), Color = if r % 2 == 0 then concrete else seat })
-			for z = -BACK - 16, BACK + 16, 2.6 do
-				if rng:NextNumber() < 0.9 then
-					person(Vector3.new(x + rng:NextNumber() * 1.2 - 0.6, top - 0.5, z + rng:NextNumber() * 0.6))
+			if isSide then
+				local x = sgn * (x0 + r * 4)
+				block({ Name = "Tier", Size = Vector3.new(4, 2.6, BACK * 2 + 60), Position = Vector3.new(x, top - 1.3, 0), Color = if r % 2 == 0 then concrete else seat })
+				for z = -BACK - 26, BACK + 26, 2.3 do
+					fan(Vector3.new(x + rng:NextNumber() * 0.8 - 0.4, top, z + rng:NextNumber() * 0.5), Vector3.new(-sgn, 0, 0), upper)
+				end
+			else
+				local z = sgn * (x0 + r * 4)
+				block({ Name = "Tier", Size = Vector3.new(HW * 2 + 60, 2.6, 4), Position = Vector3.new(0, top - 1.3, z), Color = if r % 2 == 0 then concrete else seat })
+				for x = -HW - 26, HW + 26, 2.3 do
+					fan(Vector3.new(x, top, z + rng:NextNumber() * 0.8 - 0.4), Vector3.new(0, 0, -sgn), upper)
 				end
 			end
 		end
-		-- front wall with ad board
-		local wall = block({ Name = "Wall", Size = Vector3.new(1, 4, BACK * 2 + 40), Position = Vector3.new(sx * (x0 - 2.5), 1.5, 0), Color = Color3.fromRGB(16, 18, 26) })
-		local g = sgui(wall, if sx < 0 then Enum.NormalId.Right else Enum.NormalId.Left, 6)
-		local l = text(g, "RFL 27   ROBLOX FOOTBALL LEAGUE   RFL 27   GAME DAY   RFL 27   ROBLOX FOOTBALL LEAGUE", HEAVY, Color3.fromRGB(245, 184, 0))
-		l.TextScaled = true
-		-- team bench area
-		deco({ Name = "Bench", Size = Vector3.new(14, 0.08, 120), Position = Vector3.new(sx * (HW + 9), 0.03, 0), Color = Color3.fromRGB(90, 90, 96) })
 	end
-	-- end stands
+	for _, sx in { -1, 1 } do
+		local x0 = HW + 24
+		bowl(true, sx, 0, rows, x0, false)
+		-- base under the bowl
+		block({ Name = "BowlBase", Size = Vector3.new(rows * 4, 3, BACK * 2 + 60), Position = Vector3.new(sx * (x0 + rows * 2 - 2), 0.5, 0), Color = concrete })
+		-- club level band with ad ribbon
+		local band = block({ Name = "Ribbon", Size = Vector3.new(1, 5, BACK * 2 + 60), Position = Vector3.new(sx * (x0 + rows * 4), 3 + rows * 2.6 + 2.5, 0),
+			Color = Color3.fromRGB(10, 12, 20), Material = Enum.Material.Neon })
+		local g = sgui(band, if sx < 0 then Enum.NormalId.Right else Enum.NormalId.Left, 5)
+		local rl = text(g, "RFL 27     ROBLOX FOOTBALL LEAGUE     RFL 27     GAME DAY     RFL 27     ROBLOX FOOTBALL LEAGUE", HEAVY, Color3.fromRGB(80, 200, 255))
+		table.insert(ribbons, rl)
+		-- upper deck
+		bowl(true, sx, rows + 3, 6, x0, true)
+		-- roof canopy with lights
+		local roof = block({ Name = "Canopy", Size = Vector3.new(40, 2, BACK * 2 + 60), Position = Vector3.new(sx * (x0 + 40), 3 + (rows + 10) * 2.6 + 6, 0), Color = Color3.fromRGB(40, 42, 50) })
+		local strip = block({ Name = "LightStrip", Size = Vector3.new(1.5, 1.5, BACK * 2 + 40), Position = Vector3.new(sx * (x0 + 21), roof.Position.Y - 1.5, 0),
+			Color = Color3.fromRGB(255, 250, 235), Material = Enum.Material.Neon })
+		table.insert(lightParts, strip)
+		-- front wall with ad board
+		local wall = block({ Name = "Wall", Size = Vector3.new(1, 4, BACK * 2 + 60), Position = Vector3.new(sx * (x0 - 2.5), 1.5, 0), Color = Color3.fromRGB(16, 18, 26) })
+		local wg = sgui(wall, if sx < 0 then Enum.NormalId.Right else Enum.NormalId.Left, 6)
+		table.insert(ribbons, text(wg, "RFL 27   ROBLOX FOOTBALL LEAGUE   RFL 27   GAME DAY   RFL 27   ROBLOX FOOTBALL LEAGUE", HEAVY, Color3.fromRGB(80, 200, 255)))
+		-- team bench area
+		deco({ Name = "Bench", Size = Vector3.new(5 * YD, 0.08, 40 * YD), Position = Vector3.new(sx * (HW + 3.5 * YD), 0.03, 0), Color = Color3.fromRGB(90, 90, 96) })
+	end
 	for _, sz in { -1, 1 } do
 		local z0 = BACK + 30
-		for r = 0, rows - 1 do
-			local z = sz * (z0 + r * 4)
-			local top = 3 + r * 2.6
-			block({ Name = "Tier", Size = Vector3.new(HW * 2 + 40, top, 4), Position = Vector3.new(0, top / 2 - 0.5, z), Color = if r % 2 == 0 then concrete else seat })
-			for x = -HW - 16, HW + 16, 2.6 do
-				if rng:NextNumber() < 0.85 then
-					person(Vector3.new(x, top - 0.5, z + rng:NextNumber() * 1.2 - 0.6))
-				end
-			end
-		end
+		bowl(false, sz, 0, rows, z0, false)
+		bowl(false, sz, rows + 3, 5, z0, true)
 	end
 end
 
@@ -768,10 +869,11 @@ end
 local function lightsAndBoards()
 	for _, sx in { -1, 1 } do
 		for _, sz in { -1, 1 } do
-			local base = Vector3.new(sx * (HW + 62), 0, sz * (BACK + 14))
-			block({ Name = "LightPole", Size = Vector3.new(3, 92, 3), Position = base + Vector3.new(0, 46, 0), Color = Color3.fromRGB(60, 62, 70), Material = Enum.Material.Metal })
+			local base = Vector3.new(sx * (HW + 70), 0, sz * (BACK + 30))
+			block({ Name = "LightPole", Size = Vector3.new(3, 110, 3), Position = base + Vector3.new(0, 55, 0), Color = Color3.fromRGB(60, 62, 70), Material = Enum.Material.Metal })
 			local panel = block({ Name = "LightPanel", Size = Vector3.new(18, 10, 2), Color = Color3.fromRGB(255, 250, 235), Material = Enum.Material.Neon })
-			panel.CFrame = CFrame.lookAt(base + Vector3.new(0, 96, 0), Vector3.new(0, 0, 0))
+			table.insert(lightParts, panel)
+			panel.CFrame = CFrame.lookAt(base + Vector3.new(0, 114, 0), Vector3.new(0, 0, 0))
 			local sl = Instance.new("SpotLight")
 			sl.Brightness = 4
 			sl.Range = 60
@@ -783,9 +885,9 @@ local function lightsAndBoards()
 	-- jumbotrons over each end
 	for _, sz in { -1, 1 } do
 		local scr = block({ Name = "Jumbotron", Size = Vector3.new(80, 34, 2), Color = Color3.fromRGB(10, 10, 14) })
-		scr.CFrame = CFrame.lookAt(Vector3.new(0, 62, sz * (BACK + 70)), Vector3.new(0, 40, 0))
-		block({ Name = "JumboLeg", Size = Vector3.new(4, 46, 4), Position = Vector3.new(-30, 23, sz * (BACK + 72)), Color = Color3.fromRGB(40, 42, 50) })
-		block({ Name = "JumboLeg", Size = Vector3.new(4, 46, 4), Position = Vector3.new(30, 23, sz * (BACK + 72)), Color = Color3.fromRGB(40, 42, 50) })
+		scr.CFrame = CFrame.lookAt(Vector3.new(0, 82, sz * (BACK + 90)), Vector3.new(0, 50, 0))
+		block({ Name = "JumboLeg", Size = Vector3.new(4, 66, 4), Position = Vector3.new(-30, 33, sz * (BACK + 92)), Color = Color3.fromRGB(40, 42, 50) })
+		block({ Name = "JumboLeg", Size = Vector3.new(4, 66, 4), Position = Vector3.new(30, 33, sz * (BACK + 92)), Color = Color3.fromRGB(40, 42, 50) })
 		local g = sgui(scr, Enum.NormalId.Front, 10)
 		local bg = Instance.new("Frame")
 		bg.Size = UDim2.fromScale(1, 1)
@@ -842,13 +944,16 @@ function Field.paint(home, away)
 		ez.label.TextStrokeColor3 = c(t.secondary)
 		ez.label.TextStrokeTransparency = 0
 	end
-	midRing.BackgroundColor3 = c(home.primary)
-	local stroke = midRing:FindFirstChildOfClass("UIStroke")
-	if stroke then
-		stroke.Color = c(home.secondary)
+	midGui:ClearAllChildren()
+	local ml = Logo.make(midGui, home)
+	ml.Size = UDim2.fromScale(1, 1)
+	for side, t in { home = home, away = away } do
+		for _, g in endzones[side].logos or {} do
+			g:ClearAllChildren()
+			local l = Logo.make(g, t)
+			l.Size = UDim2.fromScale(1, 1)
+		end
 	end
-	midLogo.Text = home.id
-	midLogo.TextColor3 = Color3.new(1, 1, 1)
 	local rng = Random.new()
 	local pal = { c(home.primary), c(home.primary), c(home.secondary), c(home.primary), c(away.primary), Color3.fromRGB(235, 235, 235), c(home.secondary) }
 	for _, p in crowd do
@@ -860,6 +965,77 @@ function Field.paint(home, away)
 		b.home.Text = home.id
 		b.away.Text = away.id
 		b.home.TextColor3 = Color3.new(1, 1, 1)
+	end
+end
+
+-- time of day + weather
+function Field.setLook(time: string, weather: string)
+	local L = Lighting
+	local atm, bloom, rays, cc = fx.atm, fx.bloom, fx.rays, fx.cc
+	if time == "day" then
+		L.ClockTime = 14.2
+		L.Brightness = 3
+		L.Ambient = Color3.fromRGB(90, 95, 105)
+		L.OutdoorAmbient = Color3.fromRGB(150, 155, 165)
+		atm.Density, atm.Offset, atm.Haze, atm.Glare = 0.24, 0.1, 0.8, 0.2
+		atm.Color, atm.Decay = Color3.fromRGB(199, 214, 230), Color3.fromRGB(110, 130, 160)
+		bloom.Intensity, bloom.Size, bloom.Threshold = 0.4, 24, 2
+		rays.Intensity, rays.Spread = 0.04, 0.6
+		cc.Saturation, cc.Contrast, cc.Brightness, cc.TintColor = 0.12, 0.08, 0.02, Color3.fromRGB(255, 252, 248)
+	elseif time == "night" then
+		L.ClockTime = 21.5
+		L.Brightness = 1.2
+		L.Ambient = Color3.fromRGB(120, 124, 140)
+		L.OutdoorAmbient = Color3.fromRGB(150, 155, 175)
+		atm.Density, atm.Offset, atm.Haze, atm.Glare = 0.32, 0.15, 1.2, 0
+		atm.Color, atm.Decay = Color3.fromRGB(60, 70, 100), Color3.fromRGB(20, 24, 40)
+		bloom.Intensity, bloom.Size, bloom.Threshold = 1.1, 36, 1.3
+		rays.Intensity, rays.Spread = 0, 0
+		cc.Saturation, cc.Contrast, cc.Brightness, cc.TintColor = 0.16, 0.14, 0.04, Color3.fromRGB(235, 242, 255)
+	else -- sunset
+		L.ClockTime = 17.75
+		L.Brightness = 2.6
+		L.Ambient = Color3.fromRGB(70, 66, 80)
+		L.OutdoorAmbient = Color3.fromRGB(150, 140, 150)
+		atm.Density, atm.Offset, atm.Haze, atm.Glare = 0.28, 0.2, 1.4, 0.35
+		atm.Color, atm.Decay = Color3.fromRGB(214, 176, 150), Color3.fromRGB(110, 84, 120)
+		bloom.Intensity, bloom.Size, bloom.Threshold = 0.7, 28, 1.6
+		rays.Intensity, rays.Spread = 0.08, 0.7
+		cc.Saturation, cc.Contrast, cc.Brightness, cc.TintColor = 0.14, 0.1, 0.01, Color3.fromRGB(255, 246, 236)
+	end
+	-- weather on top
+	local wet, snowy = weather == "rain", weather == "snow"
+	if wet then
+		L.Brightness *= 0.7
+		atm.Density, atm.Haze, atm.Glare = atm.Density + 0.12, atm.Haze + 1, 0
+		cc.Saturation -= 0.12
+		rays.Intensity = 0
+	elseif snowy then
+		atm.Density, atm.Haze = atm.Density + 0.15, atm.Haze + 1.2
+		atm.Color = atm.Color:Lerp(Color3.fromRGB(230, 235, 245), 0.6)
+		cc.Saturation -= 0.08
+		rays.Intensity = 0
+	elseif weather == "fog" then
+		atm.Density, atm.Offset, atm.Haze = 0.55, 0.05, 3
+		atm.Color = Color3.fromRGB(190, 195, 205)
+		rays.Intensity = 0
+	end
+	for _, t in fx.turf do
+		local c = t.base
+		if wet then
+			c = c:Lerp(Color3.fromRGB(20, 50, 24), 0.25)
+		elseif snowy then
+			c = c:Lerp(Color3.fromRGB(235, 240, 245), 0.55)
+		end
+		t.part.Color = c
+	end
+	local glow = time == "night"
+	for _, lp in lightParts do
+		lp.Color = if glow then Color3.fromRGB(255, 255, 245) else Color3.fromRGB(230, 228, 215)
+		local sl = lp:FindFirstChildOfClass("SpotLight")
+		if sl then
+			sl.Enabled = glow
+		end
 	end
 end
 
@@ -876,7 +1052,7 @@ return Field
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="10">
+      <Item class="ModuleScript" referent="12">
         <Properties>
           <string name="Name">Game</string>
           <string name="Source"><![CDATA[-- RFL 27 game engine: state machine, downs, clock, AI, passing, tackling, kicking
@@ -1157,7 +1333,8 @@ local function payload()
 		role = ctrlRole(), targets = throwTargets(), ticker = S.ticker, diff = S.diff, qlen = S.qlen,
 		paused = S.paused, loading = S.loading, timeouts = S.timeouts, userOff = S.poss == S.userSide,
 		needCall = S.phase == "playcall" and S.needCall or nil, ot = S.quarter > 4,
-		lastPlay = S.lastCall, defSlot = S.userDefSlot,
+		lastPlay = S.lastCall, defSlot = S.userDefSlot, weather = S.weather, time = S.time, info = S.info,
+		coin = S.coin and { stage = S.coin.stage, call = S.coin.call, result = S.coin.result, winner = S.coin.winner, choice = S.coin.choice },
 	}
 	if S.phase == "halftime" or S.phase == "final" then
 		st.stats = { home = statLine("home"), away = statLine("away") }
@@ -1309,6 +1486,12 @@ local function lineUpScrimmage()
 	end
 	ballAt(C.toWorld(los, dir, 0, 0) - Vector3.new(0, C.RIG_Y - 0.35, 0))
 	Field.setLines(los, S.ltgZ)
+	for _, a in OT.off do
+		Rigs.stance(a, true)
+	end
+	for _, a in DT.def do
+		Rigs.stance(a, true)
+	end
 	-- who the user controls before the snap
 	if S.userSide == off then
 		setControl(OT.off.QB)
@@ -1362,6 +1545,8 @@ nextPlayCall = function()
 	S.call = {}
 	S.live = nil
 	Field.setLines(S.losZ, S.ltgZ)
+	local them = string.upper(S.T[other(S.userSide)].team.name)
+	S.info = if S.poss == S.userSide then "YOUR BALL - YOU ARE ON OFFENSE" else "YOU ARE ON DEFENSE - STOP THE " .. them
 	if S.poss == S.userSide then
 		S.needCall = "off"
 		S.call.def = cpuDefCall()
@@ -1408,6 +1593,16 @@ function G.snap()
 	local L = newLive("scrimmage", S.poss)
 	L.play, L.dplay = play, dplay
 	S.lastCall = play.name
+	for _, a in S.T.home.all do
+		if a.active then
+			Rigs.stance(a, false)
+		end
+	end
+	for _, a in S.T.away.all do
+		if a.active then
+			Rigs.stance(a, false)
+		end
+	end
 	S.phase = "live"
 	local OT, DT = S.T[L.off], S.T[L.def]
 	local fm = Plays.FORM[play.form]
@@ -1542,7 +1737,7 @@ local function throwBall(qb, rec)
 	Rigs.throwMotion(qb)
 	local at = qb.at
 	local from = Rigs.hand(qb).Position + Vector3.new(0, 0.6, 0)
-	local speed = 60 + at.thp * 0.28
+	local speed = 72 + at.thp * 0.34
 	local target: Vector3
 	if rec then
 		local p = pos(rec)
@@ -1627,6 +1822,9 @@ local function resolveCatch()
 	end
 	if bestO and dO <= reach and (not bestD or dO <= dD + 1.2) then
 		local p = 0.74 + (bestO.at.cth - 75) * 0.012
+		if S.weather == "rain" or S.weather == "snow" then
+			p -= 0.05
+		end
 		if bestD and dD <= reach then
 			p -= 0.26 * (1 - dD / reach) * (bestD.at.cov / 85)
 		end
@@ -1739,7 +1937,7 @@ local function blockStep(a, L, target, protect: Vector3, push: boolean)
 	end
 	if target.engagedBy == a then
 		-- open-field blocks don't last forever
-		local maxHold = if L.ballMode == "pre" then 99 else 0.7 + a.at.blk / 100
+		local maxHold = if L.ballMode == "pre" then 99 elseif L.kind ~= "scrimmage" then 0.45 + a.at.blk / 200 else 0.7 + a.at.blk / 100
 		if L.t - (target.engagedAt or L.t) > maxHold then
 			target.engagedBy = nil
 			a.engaged = nil
@@ -1812,7 +2010,7 @@ local function carrierAI(a, L)
 			if m < 14 and m > 0.1 then
 				local ahead = (pos(d).Z - p.Z) * cdir > -3
 				if ahead then
-					avoid += off.Unit * ((14 - m) / 14) ^ 2 * 1.5
+					avoid += off.Unit * ((14 - m) / 14) ^ 2 * (if L.kind == "scrimmage" then 1.5 else 1.1)
 				end
 			end
 		end
@@ -1844,7 +2042,7 @@ local function pursue(a, L, carrier)
 	local v = flat(carrier.root.AssemblyLinearVelocity)
 	local d = dist(a, carrier)
 	local lead = math.clamp(d / (a.ws * 1.3), 0, 0.9)
-	steer(a, cp + v * lead, 1)
+	steer(a, cp + v * lead, if L.kind == "scrimmage" then 1 else 1.1)
 end
 
 local function qbAI(a, L)
@@ -1904,7 +2102,7 @@ local function qbAI(a, L)
 		throwBall(a, best)
 		return
 	end
-	local need = math.max(3.5, 11 - (L.t - 1.0) * 3.2)
+	local need = math.max(4.2, 13 - (L.t - 1.0) * 3.8)
 	if best and bestOpen >= need then
 		throwBall(a, best)
 	elseif opp and od < 9 and L.t > 1.2 then
@@ -2399,6 +2597,22 @@ setupKick = function(kind: string, side: string)
 		a.active = false
 	end
 	S.kick = { kind = kind, side = side, userKicks = side == S.userSide }
+	local them = string.upper(S.T[other(S.userSide)].team.name)
+	if kind == "kickoff" then
+		if side == S.userSide then
+			S.info = "YOU ARE KICKING OFF TO " .. them
+			banner("YOU ARE KICKING OFF", "KICK IT DEEP TO " .. them, side)
+		else
+			S.info = "YOU ARE RECEIVING - " .. them .. " KICK TO YOU"
+			banner("YOU ARE RECEIVING", them .. " KICK OFF TO YOU", other(side))
+		end
+	elseif kind == "punt" then
+		S.info = if side == S.userSide then "YOU ARE PUNTING" else "YOU ARE RETURNING THE PUNT"
+	elseif kind == "fg" then
+		S.info = if side == S.userSide then "FIELD GOAL TRY" else "BLOCK THE FIELD GOAL"
+	elseif kind == "pat" then
+		S.info = if side == S.userSide then "EXTRA POINT" else "BLOCK THE EXTRA POINT"
+	end
 	if kind == "kickoff" then
 		local tee = C.zFromOwn(S.kickFrom or 35, side)
 		S.losZ = tee
@@ -2684,7 +2898,7 @@ local function kickTick(L)
 				if role == "cover" then
 					local tgt = L.kickTo or pos(R or a)
 					local lane = (pos(a).X - (tgt and tgt.X or 0)) * 0.35
-					steer(a, Vector3.new(tgt.X + lane, 0, tgt.Z), 1.06)
+					steer(a, Vector3.new(tgt.X + lane, 0, tgt.Z), 1.12)
 				elseif role == "return" or (a == R and role ~= "carry") then
 					if L.loose then
 						steer(a, L.loose, 1)
@@ -2883,15 +3097,17 @@ endQuarter = function()
 		later(7, function()
 			S.quarter = 3
 			S.clock = S.qlen
-			kickoffBy(S.userSide)
+			-- whoever received the opening kick kicks off the second half
+			kickoffBy(S.openRecv or S.userSide)
 		end)
 	elseif q == 4 and S.score.home == S.score.away and not S.otDone then
 		S.quarter = 5
 		S.otDone = true
 		S.clock = S.qlen
-		banner("OVERTIME", "NEXT SCORE WINS")
+		local recv = if rng:NextNumber() < 0.5 then "home" else "away"
+		banner("OVERTIME", string.upper(S.T[recv].team.name) .. " WIN THE TOSS AND WILL RECEIVE", recv)
 		later(2.5, function()
-			kickoffBy(S.userSide)
+			kickoffBy(other(recv))
 		end)
 	else
 		S.phase = "final"
@@ -2914,6 +3130,150 @@ local function scoreCheckOT()
 	end
 end
 
+------------------------------------------------------------------ intro + coin toss
+local coinPart: Part?
+local function coinModel(): Part
+	if coinPart and coinPart.Parent then
+		return coinPart
+	end
+	local c = Instance.new("Part")
+	c.Name = "RFLCoin"
+	c.Shape = Enum.PartType.Cylinder
+	c.Size = Vector3.new(0.25, 2.6, 2.6)
+	c.Color = Color3.fromRGB(230, 180, 40)
+	c.Material = Enum.Material.Metal
+	c.Reflectance = 0.25
+	c.Anchored = true
+	c.CanCollide = false
+	c.CanQuery = false
+	for _, face in { Enum.NormalId.Right, Enum.NormalId.Left } do
+		local g = Instance.new("SurfaceGui")
+		g.Face = face
+		g.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		g.PixelsPerStud = 60
+		g.Parent = c
+		local t = Instance.new("TextLabel")
+		t.BackgroundTransparency = 1
+		t.Size = UDim2.fromScale(1, 1)
+		t.Text = if face == Enum.NormalId.Right then "H" else "T"
+		t.TextScaled = true
+		t.TextColor3 = Color3.fromRGB(120, 80, 10)
+		t.FontFace = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Heavy)
+		t.Parent = g
+	end
+	c.Parent = workspace
+	coinPart = c
+	return c
+end
+
+local function coinResolve()
+	local co = S.coin
+	co.stage = "flip"
+	co.result = if rng:NextNumber() < 0.5 then "heads" else "tails"
+	co.winner = if co.call == co.result then S.userSide else other(S.userSide)
+	push()
+	-- flip the coin at midfield
+	local c = coinModel()
+	local id = gameId
+	task.spawn(function()
+		local t0 = os.clock()
+		while os.clock() - t0 < 2.2 and gameId == id do
+			local t = os.clock() - t0
+			local y = 3 + math.sin(math.min(1, t / 2.2) * math.pi) * 14
+			c.CFrame = CFrame.new(0, y, 0) * CFrame.Angles(0, 0, math.pi / 2) * CFrame.Angles(t * 22, 0, 0)
+			task.wait()
+		end
+		if gameId == id then
+			local showRight = co.result == "heads"
+			c.CFrame = CFrame.new(0, 0.2, 0) * CFrame.Angles(0, 0, if showRight then math.pi / 2 else -math.pi / 2)
+		end
+	end)
+	later(2.6, function()
+		local winTeam = string.upper(S.T[co.winner].team.name)
+		if co.winner == S.userSide then
+			co.stage = "choose"
+			banner("YOU WON THE TOSS", "IT'S " .. string.upper(co.result) .. "  -  RECEIVE OR KICK?", co.winner)
+			push()
+			later(15, function()
+				if S.coin and S.coin.stage == "choose" then
+					G.coinChoice("receive")
+				end
+			end)
+		else
+			co.stage = "result"
+			co.choice = "receive"
+			S.openRecv = co.winner
+			banner(winTeam .. " WIN THE TOSS", "IT'S " .. string.upper(co.result) .. "  -  THEY WILL RECEIVE", co.winner)
+			push()
+			later(3, function()
+				G.startOpening()
+			end)
+		end
+	end)
+end
+
+function G.coinCall(call: string)
+	if not S or not S.coin or S.coin.stage ~= "call" then
+		return
+	end
+	S.coin.call = if call == "tails" then "tails" else "heads"
+	coinResolve()
+end
+
+function G.coinChoice(choice: string)
+	if not S or not S.coin or S.coin.stage ~= "choose" then
+		return
+	end
+	local co = S.coin
+	co.choice = if choice == "kick" then "kick" else "receive"
+	co.stage = "result"
+	S.openRecv = if co.choice == "receive" then S.userSide else other(S.userSide)
+	push()
+	later(1.2, function()
+		G.startOpening()
+	end)
+end
+
+function G.startOpening()
+	if coinPart then
+		coinPart.CFrame = CFrame.new(0, -30, 0)
+	end
+	S.coin = nil
+	kickoffBy(other(S.openRecv or S.userSide))
+end
+
+function G.intro()
+	S.phase = "intro"
+	S.info = "WELCOME TO " .. string.upper(S.homeT.city)
+	banner(string.upper(Teams.fullName(S.awayT)) .. "  AT  " .. string.upper(Teams.fullName(S.homeT)), "RFL 27  -  PLAY NOW", "home")
+	-- teams line up at midfield for the toss
+	for _, side in { "home", "away" } do
+		local sx = if side == "home" then 1 else -1
+		local list = S.T[side].all
+		for i, a in list do
+			if i <= 11 then
+				activate(a, Vector3.new(sx * (6 + ((i - 1) % 4) * 3), C.RIG_Y, -8 + ((i - 1) // 4) * 4), Vector3.new(-sx, 0, 0))
+			else
+				bench(a)
+			end
+		end
+	end
+	push()
+	later(5, function()
+		S.phase = "coin"
+		S.coin = { stage = "call" }
+		S.info = "COIN TOSS - CALL IT IN THE AIR"
+		local c = coinModel()
+		c.CFrame = CFrame.new(0, 3, 0) * CFrame.Angles(0, 0, math.pi / 2)
+		push()
+		later(20, function()
+			if S.coin and S.coin.stage == "call" then
+				G.coinCall("heads")
+			end
+		end)
+	end)
+end
+
 ------------------------------------------------------------------ public api
 function G.cleanup()
 	gameId += 1
@@ -2928,6 +3288,9 @@ function G.cleanup()
 		end
 	end
 	S = nil
+	if coinPart then
+		coinPart.CFrame = CFrame.new(0, -30, 0)
+	end
 	if ball then
 		ballFree()
 		ball.CFrame = CFrame.new(0, -20, 0)
@@ -2950,12 +3313,15 @@ function G.start(plr: Player, opts)
 	local awayT = if userSide == "home" then cpuTeam else userTeam
 	local diff = if C.DIFF[opts.diff] then opts.diff else "pro"
 	local qlen = math.clamp(tonumber(opts.qlen) or 240, 60, 900)
+	local weather = if table.find(C.WEATHER, opts.weather) then opts.weather else "clear"
+	local time = if table.find(C.TIMES, opts.time) then opts.time else "sunset"
+	Field.setLook(time, weather)
 	S = {
 		user = plr, userSide = userSide, diff = diff, diffT = C.DIFF[diff], qlen = qlen,
 		score = { home = 0, away = 0 }, quarter = 1, clock = qlen, playClock = 25,
 		poss = userSide, down = 1, dist = 10, losZ = 0, ltgZ = 0, goalToGo = false,
 		phase = "loading", loading = 0, T = {}, ticker = "", timeouts = { home = 3, away = 3 },
-		stats = {}, userDefSlot = "LB1", clockRuns = false, homeT = homeT, awayT = awayT,
+		stats = {}, userDefSlot = "LB1", clockRuns = false, homeT = homeT, awayT = awayT, weather = weather, time = time, info = "",
 	}
 	Field.paint(homeT, awayT)
 	makeBall()
@@ -3015,9 +3381,7 @@ function G.start(plr: Player, opts)
 		return
 	end
 	S.loading = nil
-	-- opening kickoff: CPU kicks, you receive
-	banner(string.upper(Teams.fullName(awayT)) .. " AT " .. string.upper(Teams.fullName(homeT)), "RFL 27  -  PLAY NOW")
-	kickoffBy(other(userSide))
+	G.intro()
 end
 
 local function onAction(plr: Player, act: string, a1: any, a2: any)
@@ -3147,6 +3511,10 @@ local function onAction(plr: Player, act: string, a1: any, a2: any)
 			local ac = math.clamp(tonumber(a2) or 0, -1, 1)
 			doKick(pw, ac)
 		end
+	elseif act == "coincall" then
+		G.coinCall(tostring(a1))
+	elseif act == "coinchoice" then
+		G.coinChoice(tostring(a1))
 	elseif act == "pause" then
 		S.paused = a1 == true
 		push()
@@ -3203,7 +3571,7 @@ return G
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="11">
+      <Item class="ModuleScript" referent="13">
         <Properties>
           <string name="Name">Rigs</string>
           <string name="Source"><![CDATA[-- Builds the football players (real R15 Roblox avatars + helmet, pads, numbers) and runs their animations
@@ -3218,10 +3586,13 @@ local Teams = require(RS.RFL.Teams)
 local Rigs = {}
 
 -- Roblox's own default R15 animations (free for every game)
+-- Rthro pack = Roblox's athletic animation set (official, free for every game)
 local ANIM = {
-	idle = "rbxassetid://507766388",
-	run = "rbxassetid://507767714",
-	walk = "rbxassetid://507777826",
+	idle = "rbxassetid://2510197257",
+	run = "rbxassetid://2510198475",
+	walk = "rbxassetid://2510202577",
+	fall = "rbxassetid://2510195892",
+	kick = "rbxassetid://2515090838",
 	cheer = "rbxassetid://507770677",
 	dance = "rbxassetid://507771019",
 	dance2 = "rbxassetid://507771955",
@@ -3315,8 +3686,8 @@ function Rigs.create(p, team, home: boolean)
 	desc.WidthScale = sc[2]
 	desc.DepthScale = sc[3]
 	desc.HeadScale = 1
-	desc.BodyTypeScale = 0
-	desc.ProportionScale = 0
+	desc.BodyTypeScale = 0.22
+	desc.ProportionScale = 0.15
 
 	local model = Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)
 	model.Name = p.first .. " " .. p.last
@@ -3402,6 +3773,59 @@ function Rigs.create(p, team, home: boolean)
 	weldTo(ut, part({ Name = "Pads", Size = Vector3.new(us.X * 1.24, us.Y * 0.4, us.Z * 1.22), Color = jersey, Material = Enum.Material.Fabric }),
 		CFrame.new(0, us.Y * 0.32, 0))
 
+	-- sleeve stripes, pants stripe, sock band, wristbands, cleats
+	local trim = hex(uni.trim or uni.stripe)
+	for _, side in { "Left", "Right" } do
+		local ua = model:FindFirstChild(side .. "UpperArm") :: BasePart?
+		if ua then
+			local s = ua.Size
+			weldTo(ua, part({ Name = "Sleeve", Size = Vector3.new(s.X * 1.06, s.Y * 0.12, s.Z * 1.06), Color = trim }), CFrame.new(0, -s.Y * 0.28, 0))
+		end
+		local la = model:FindFirstChild(side .. "LowerArm") :: BasePart?
+		if la then
+			local s = la.Size
+			weldTo(la, part({ Name = "Wristband", Size = Vector3.new(s.X * 1.08, s.Y * 0.18, s.Z * 1.08), Color = if p.slot == "QB" then hex("FFFFFF") else trim }),
+				CFrame.new(0, -s.Y * 0.38, 0))
+		end
+		local ul = model:FindFirstChild(side .. "UpperLeg") :: BasePart?
+		if ul then
+			local s = ul.Size
+			local sx = if side == "Left" then -1 else 1
+			weldTo(ul, part({ Name = "PantStripe", Size = Vector3.new(0.06, s.Y * 0.95, s.Z * 0.22), Color = trim }), CFrame.new(sx * s.X * 0.51, 0, 0))
+		end
+		local ll = model:FindFirstChild(side .. "LowerLeg") :: BasePart?
+		if ll then
+			local s = ll.Size
+			weldTo(ll, part({ Name = "SockBand", Size = Vector3.new(s.X * 1.05, s.Y * 0.1, s.Z * 1.05), Color = hex("FFFFFF") }), CFrame.new(0, s.Y * 0.22, 0))
+		end
+		local ft = model:FindFirstChild(side .. "Foot") :: BasePart?
+		if ft then
+			ft.Color = if p.num % 3 == 0 then hex("F2F2F2") else hex("16181C")
+		end
+	end
+	-- towel on the belt for skill players
+	if p.group == "QB" or p.group == "WR" or p.group == "RB" then
+		local lt = model:FindFirstChild("LowerTorso") :: BasePart?
+		if lt then
+			local s = lt.Size
+			weldTo(lt, part({ Name = "Towel", Size = Vector3.new(s.X * 0.22, s.Y * 1.6, 0.08), Color = hex("FFFFFF") }), CFrame.new(s.X * 0.18, -s.Y * 0.6, -s.Z * 0.52))
+		end
+	end
+	-- tinted visor on some players
+	if p.num % 4 == 1 and p.group ~= "OL" then
+		weldTo(head, part({ Name = "Visor", Size = Vector3.new(hs.X * 0.9, hs.Y * 0.26, 0.06), Color = hex("0A0C10"), Transparency = 0.15, Reflectance = 0.3 }),
+			CFrame.new(0, hs.Y * 0.14, -hs.Z * 0.66))
+	end
+	-- chin strap
+	weldTo(head, part({ Name = "ChinStrap", Size = Vector3.new(hs.X * 0.5, 0.08, hs.Z * 0.3), Color = hex("F2F2F2") }), CFrame.new(0, -hs.Y * 0.5, -hs.Z * 0.28))
+	-- TV numbers on the shoulder pads
+	local pads = ut:FindFirstChild("Pads") :: BasePart?
+	if pads then
+		local g = textGui(Enum.NormalId.Top, pads, 50)
+		label(g, tostring(p.num), hex(uni.num), hex(uni.numStroke), UDim2.fromScale(0.08, 0.05), UDim2.fromScale(0.26, 0.9))
+		label(g, tostring(p.num), hex(uni.num), hex(uni.numStroke), UDim2.fromScale(0.66, 0.05), UDim2.fromScale(0.26, 0.9))
+	end
+
 	-- jersey numbers (front + name/number on the back)
 	local plate = part({ Name = "NumberPlate", Size = Vector3.new(us.X * 0.96, us.Y * 0.78, us.Z * 1.24), Transparency = 1 })
 	weldTo(ut, plate, CFrame.new(0, -us.Y * 0.04, 0))
@@ -3441,7 +3865,7 @@ function Rigs.create(p, team, home: boolean)
 
 	local actor = {
 		model = model, hum = hum, root = root, p = p, at = p.at, slot = p.slot,
-		ws = 12.5 + (p.spd - 50) * 0.24, tracks = tracks, down = false, anim = "",
+		ws = 14.6 + (p.spd - 50) * 0.28, tracks = tracks, down = false, anim = "",
 		shoulder = (model:FindFirstChild("RightUpperArm") :: BasePart):FindFirstChild("RightShoulder") :: Motor6D,
 		hip = (model:FindFirstChild("RightUpperLeg") :: BasePart):FindFirstChild("RightHip") :: Motor6D,
 	}
@@ -3557,6 +3981,9 @@ function Rigs.throwMotion(a)
 end
 
 function Rigs.kickMotion(a)
+	if a.tracks.kick then
+		Rigs.emote(a, "kick", 0.9)
+	end
 	local m = a.hip
 	if not m or not a.hipC0 then
 		return
@@ -3571,6 +3998,22 @@ function Rigs.kickMotion(a)
 	end)
 end
 
+-- ready stance before the snap: lean at the waist (linemen lean more)
+function Rigs.stance(a, on: boolean)
+	local ut = a.model:FindFirstChild("UpperTorso")
+	local waist = ut and ut:FindFirstChild("Waist") :: Motor6D?
+	if not waist then
+		return
+	end
+	if not a.waistC0 then
+		a.waistC0 = waist.C0
+	end
+	local g = a.p.group
+	local deg = if g == "OL" or g == "DL" then 32 elseif g == "QB" or g == "K" then 0 else 14
+	local goal = if on then a.waistC0 * CFrame.Angles(math.rad(-deg), 0, 0) else a.waistC0
+	TweenService:Create(waist, TweenInfo.new(if on then 0.4 else 0.15), { C0 = goal }):Play()
+end
+
 function Rigs.hand(a): BasePart
 	return (a.model:FindFirstChild("RightHand") or a.root) :: BasePart
 end
@@ -3581,17 +4024,17 @@ return Rigs
       </Item>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="12">
+  <Item class="StarterPlayer" referent="14">
     <Properties>
       <string name="Name">StarterPlayer</string>
       <float name="CameraMaxZoomDistance">400</float>
       <bool name="EnableMouseLockOption">false</bool>
     </Properties>
-    <Item class="StarterPlayerScripts" referent="13">
+    <Item class="StarterPlayerScripts" referent="15">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="LocalScript" referent="14">
+      <Item class="LocalScript" referent="16">
         <Properties>
           <string name="Name">RFLClient</string>
           <string name="Source"><![CDATA[-- RFL 27 client entry
@@ -3693,12 +4136,31 @@ Input.init(actions)
 Cam.init()
 Menu.showMain()
 
--- ring under the player you control
+-- glowing ring under the player you control (outer ring + soft inner disc)
 local ring = UI.new("Part", {
 	Name = "RFLUserRing", Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false,
-	Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.12, 5.4, 5.4), Material = Enum.Material.Neon, Color = UI.C.gold, Transparency = 0.25,
+	Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.1, 6.2, 6.2), Material = Enum.Material.Neon, Color = UI.C.gold, Transparency = 0.15,
 })
 ring.Parent = workspace
+local disc = UI.new("Part", {
+	Name = "RFLUserDisc", Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false,
+	Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.12, 5.2, 5.2), Material = Enum.Material.SmoothPlastic, Color = Color3.fromRGB(20, 30, 50), Transparency = 0.35,
+})
+disc.Parent = workspace
+
+-- rain / snow that follows the camera
+local wx = UI.new("Part", { Name = "RFLWeather", Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, Transparency = 1, Size = Vector3.new(160, 1, 160) })
+wx.Parent = workspace
+local rain = UI.new("ParticleEmitter", {
+	Parent = wx, Enabled = false, Rate = 900, Lifetime = NumberRange.new(1.1, 1.4), Speed = NumberRange.new(90, 110),
+	EmissionDirection = Enum.NormalId.Bottom, Size = NumberSequence.new(0.12), Transparency = NumberSequence.new(0.35),
+	Squash = NumberSequence.new(2.6), Color = ColorSequence.new(Color3.fromRGB(190, 210, 235)), LightEmission = 0.2, SpreadAngle = Vector2.new(4, 4),
+})
+local snow = UI.new("ParticleEmitter", {
+	Parent = wx, Enabled = false, Rate = 500, Lifetime = NumberRange.new(5, 7), Speed = NumberRange.new(9, 14),
+	EmissionDirection = Enum.NormalId.Bottom, Size = NumberSequence.new(0.35), Transparency = NumberSequence.new(0.1),
+	Color = ColorSequence.new(Color3.new(1, 1, 1)), LightEmission = 0.4, SpreadAngle = Vector2.new(25, 25), RotSpeed = NumberRange.new(-60, 60),
+})
 local lastChar: Model? = nil
 
 local function setupChar(c: Model)
@@ -3719,13 +4181,23 @@ RunService.RenderStepped:Connect(function()
 		end
 	end
 	local r = c and c:FindFirstChild("HumanoidRootPart") :: BasePart?
-	local show = r and (st.phase == "presnap" or st.phase == "live" or st.phase == "playcall") and st.role ~= "none"
+	local show = r and (st.phase == "presnap" or st.phase == "live" or st.phase == "playcall" or st.phase == "kickaim" or st.phase == "result") and st.role ~= "none"
 	if show and r then
-		ring.CFrame = CFrame.new(r.Position.X, 0.12, r.Position.Z) * CFrame.Angles(0, 0, math.rad(90))
-		ring.Transparency = 0.25
+		local pulse = 1 + math.sin(os.clock() * 5) * 0.06
+		ring.Size = Vector3.new(0.1, 6.2 * pulse, 6.2 * pulse)
+		ring.CFrame = CFrame.new(r.Position.X, 0.1, r.Position.Z) * CFrame.Angles(0, 0, math.rad(90))
+		disc.CFrame = CFrame.new(r.Position.X, 0.12, r.Position.Z) * CFrame.Angles(0, 0, math.rad(90))
+		ring.Color = if st.role == "defense" then UI.C.red else UI.C.gold
 	else
 		ring.CFrame = CFrame.new(0, -50, 0)
+		disc.CFrame = CFrame.new(0, -50, 0)
 	end
+	-- weather follows the camera
+	local inGame = st.phase ~= "menu" and st.phase ~= "loading"
+	rain.Enabled = inGame and st.weather == "rain"
+	snow.Enabled = inGame and st.weather == "snow"
+	local cp = workspace.CurrentCamera.CFrame.Position
+	wx.CFrame = CFrame.new(cp.X, cp.Y + 45, cp.Z)
 end)
 
 StateEv.OnClientEvent:Connect(function(s)
@@ -3757,9 +4229,14 @@ local function crowdJump()
 		return
 	end
 	for _, p in stadium:GetChildren() do
-		if p.Name == "Fan" and p:IsA("BasePart") and math.random() < 0.6 then
+		if (p.Name == "Fan" or p.Name == "FanHead") and p:IsA("BasePart") then
 			local base = p.CFrame
-			task.delay(math.random() * 0.25, function()
+			-- same delay for a fan's body and head (keyed by spot), so they jump together
+			local key = math.floor(base.Position.X * 3) * 7.3 + math.floor(base.Position.Z * 3) * 3.1
+			if (key % 10) > 6 then
+				continue
+			end
+			task.delay((key % 1) * 0.3, function()
 				for _ = 1, 4 do
 					p.CFrame = base + Vector3.new(0, 0.9, 0)
 					task.wait(0.13)
@@ -3786,7 +4263,237 @@ end)
 print("RFL 27 client ready")
 ]]></string>
         </Properties>
-        <Item class="ModuleScript" referent="15">
+        <Item class="ModuleScript" referent="17">
+          <Properties>
+            <string name="Name">Bugs</string>
+            <string name="Source"><![CDATA[-- three broadcast scorebugs: PRIME (wide bottom bar), NETWORK (top-left stack), ARENA (center compact)
+local RS = game:GetService("ReplicatedStorage")
+local RFL = RS:WaitForChild("RFL")
+local C = require(RFL:WaitForChild("Const"))
+local Teams = require(RFL:WaitForChild("Teams"))
+local Logo = require(RFL:WaitForChild("Logo"))
+local UI = require(script.Parent:WaitForChild("UI"))
+
+local Bugs = {}
+
+local function scaleTo(o: Instance, base: Vector2)
+	local s = UI.new("UIScale", { Parent = o })
+	local cam = workspace.CurrentCamera
+	local function upd()
+		local v = cam.ViewportSize
+		s.Scale = math.clamp(math.min(v.X / base.X, v.Y / base.Y), 0.5, 1.25)
+	end
+	upd()
+	cam:GetPropertyChangedSignal("ViewportSize"):Connect(upd)
+end
+
+local function ddText(st): (string, string)
+	if st.kick and (st.phase == "kickaim" or st.phase == "kicksetup" or st.phase == "live") then
+		local k = st.kick
+		local t = if k.kind == "kickoff" then "KICKOFF" elseif k.kind == "punt" then "PUNT" elseif k.kind == "pat" then "EXTRA PT" else "FG " .. tostring(k.dist or "")
+		return t, ""
+	end
+	if st.phase == "intro" or st.phase == "coin" then
+		return "COIN TOSS", ""
+	end
+	local d = math.max(1, math.floor(st.dist + 0.5))
+	return C.ordinal(st.down) .. " & " .. (if st.goal then "GOAL" elseif st.dist < 0.6 then "INCHES" else tostring(d)), st.spot or ""
+end
+
+local function setLogo(holder: Frame, t, key: string)
+	if holder:GetAttribute("Team") == key then
+		return
+	end
+	holder:SetAttribute("Team", key)
+	holder:ClearAllChildren()
+	local lg = Logo.make(holder, t, (holder.ZIndex or 1) + 1)
+	lg.Size = UDim2.fromScale(1, 1)
+end
+
+local function scoreFlash(lbl: TextLabel, v: number)
+	local s = tostring(v)
+	if lbl.Text ~= s then
+		lbl.Text = s
+		lbl.TextColor3 = UI.C.gold
+		UI.tween(lbl, 1.4, { TextColor3 = UI.C.white })
+	end
+end
+
+------------------------------------------------------------------ PRIME
+local function prime(root: Instance)
+	local hold = UI.new("Frame", { Parent = root, BackgroundTransparency = 1, Size = UDim2.fromOffset(920, 62), AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -16) })
+	scaleTo(hold, Vector2.new(1080, 640))
+	local bar = UI.new("Frame", { Parent = hold, Size = UDim2.fromScale(1, 1), BackgroundColor3 = UI.C.panel })
+	UI.corner(10).Parent = bar
+	UI.grad(Color3.fromRGB(255, 255, 255), Color3.fromRGB(150, 165, 200), 90).Parent = bar
+	UI.stroke(Color3.new(0, 0, 0), 2, 0.4).Parent = bar
+	local tag = UI.new("Frame", { Parent = bar, BackgroundColor3 = UI.C.ink, Size = UDim2.fromOffset(72, 62) })
+	UI.corner(10).Parent = tag
+	UI.text({ Parent = tag, Text = "RFL", FontFace = UI.F.black, TextSize = 21, Size = UDim2.fromOffset(72, 30), Position = UDim2.fromOffset(0, 6), TextXAlignment = Enum.TextXAlignment.Center })
+	local n27 = UI.text({ Parent = tag, Text = "27", FontFace = UI.F.black, TextSize = 15, Size = UDim2.fromOffset(72, 18), Position = UDim2.fromOffset(0, 34), TextXAlignment = Enum.TextXAlignment.Center })
+	UI.grad(UI.C.cyan, UI.C.gold, 0).Parent = n27
+	local B = {}
+	for i, side in { "away", "home" } do
+		local x = 72 + (i - 1) * 222
+		local plate = UI.new("Frame", { Parent = bar, Size = UDim2.fromOffset(222, 62), Position = UDim2.fromOffset(x, 0), BackgroundColor3 = Color3.new(1, 1, 1), ClipsDescendants = true })
+		local g = UI.grad(Color3.new(1, 1, 1), Color3.new(0, 0, 0), 0)
+		g.Parent = plate
+		local lg = UI.new("Frame", { Parent = plate, BackgroundTransparency = 1, Size = UDim2.fromOffset(50, 50), Position = UDim2.fromOffset(8, 6), ZIndex = 2 })
+		local ab = UI.text({ Parent = plate, Text = "", FontFace = UI.F.black, TextSize = 26, Position = UDim2.fromOffset(64, 4), Size = UDim2.fromOffset(80, 54), ZIndex = 3 })
+		local sbox = UI.new("Frame", { Parent = plate, BackgroundColor3 = UI.C.ink, BackgroundTransparency = 0.25, Size = UDim2.fromOffset(70, 62), Position = UDim2.fromOffset(152, 0), ZIndex = 2 })
+		local sc = UI.text({ Parent = sbox, Text = "0", FontFace = UI.F.black, TextSize = 34, Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 3 })
+		local poss = UI.new("Frame", { Parent = plate, BackgroundColor3 = UI.C.gold, Size = UDim2.new(1, 0, 0, 4), Position = UDim2.new(0, 0, 1, -4), ZIndex = 4, Visible = false })
+		B[side] = { g = g, lg = lg, ab = ab, sc = sc, poss = poss }
+	end
+	local mid = UI.new("Frame", { Parent = bar, BackgroundColor3 = UI.C.ink, Size = UDim2.fromOffset(176, 62), Position = UDim2.fromOffset(516, 0) })
+	local q = UI.text({ Parent = mid, Text = "1ST", FontFace = UI.F.black, TextSize = 20, TextColor3 = UI.C.cyan, Size = UDim2.fromOffset(60, 62), Position = UDim2.fromOffset(8, 0),
+		TextXAlignment = Enum.TextXAlignment.Center })
+	local clock = UI.text({ Parent = mid, Text = "4:00", FontFace = UI.F.black, TextSize = 28, Size = UDim2.fromOffset(100, 62), Position = UDim2.fromOffset(66, 0), TextXAlignment = Enum.TextXAlignment.Center })
+	local pc = UI.text({ Parent = bar, Text = "", FontFace = UI.F.black, TextSize = 18, TextColor3 = UI.C.gold, Size = UDim2.fromOffset(40, 62), Position = UDim2.fromOffset(692, 0),
+		TextXAlignment = Enum.TextXAlignment.Center })
+	local dd = UI.new("Frame", { Parent = bar, BackgroundColor3 = UI.C.gold, Size = UDim2.fromOffset(188, 62), Position = UDim2.fromOffset(732, 0) })
+	UI.corner(10).Parent = dd
+	local ddt = UI.text({ Parent = dd, Text = "", FontFace = UI.F.black, TextSize = 23, TextColor3 = UI.C.ink, Size = UDim2.new(1, 0, 0, 34), Position = UDim2.fromOffset(0, 6),
+		TextXAlignment = Enum.TextXAlignment.Center })
+	local spot = UI.text({ Parent = dd, Text = "", FontFace = UI.F.bold, TextSize = 12, TextColor3 = Color3.fromRGB(40, 60, 10), Size = UDim2.new(1, 0, 0, 14), Position = UDim2.fromOffset(0, 40),
+		TextXAlignment = Enum.TextXAlignment.Center })
+	return {
+		frame = hold,
+		update = function(st)
+			for _, side in { "away", "home" } do
+				local t = Teams.byId[st[side]]
+				local b = B[side]
+				local prim = UI.hex(t.primary)
+				b.g.Color = ColorSequence.new(UI.shade(prim, 0.1), UI.shade(prim, -0.5))
+				setLogo(b.lg, t, t.id)
+				b.ab.Text = t.id
+				b.ab.TextColor3 = UI.onColor(prim)
+				scoreFlash(b.sc, st.score[side])
+				b.poss.Visible = st.poss == side and st.phase ~= "intro" and st.phase ~= "coin"
+			end
+			q.Text = if st.ot then "OT" else C.ordinal(st.q)
+			clock.Text = C.clockText(st.clock)
+			pc.Text = if st.phase == "presnap" and st.userOff then tostring(math.ceil(st.pc)) else ""
+			pc.TextColor3 = if st.pc <= 5 then Color3.fromRGB(255, 80, 80) else UI.C.gold
+			local a, b = ddText(st)
+			ddt.Text, spot.Text = a, b
+		end,
+	}
+end
+
+------------------------------------------------------------------ NETWORK
+local function network(root: Instance)
+	local hold = UI.new("Frame", { Parent = root, BackgroundTransparency = 1, Size = UDim2.fromOffset(330, 132), Position = UDim2.fromOffset(16, 64) })
+	scaleTo(hold, Vector2.new(1100, 640))
+	local panel = UI.new("Frame", { Parent = hold, Size = UDim2.fromScale(1, 1), BackgroundColor3 = UI.C.panel, BackgroundTransparency = 0.05 })
+	UI.corner(10).Parent = panel
+	UI.stroke(Color3.new(0, 0, 0), 2, 0.4).Parent = panel
+	local R = {}
+	for i, side in { "away", "home" } do
+		local row = UI.new("Frame", { Parent = panel, Size = UDim2.fromOffset(330, 44), Position = UDim2.fromOffset(0, (i - 1) * 44), BackgroundColor3 = Color3.new(1, 1, 1), ClipsDescendants = true })
+		if i == 1 then
+			UI.corner(10).Parent = row
+		end
+		local g = UI.grad(Color3.new(1, 1, 1), Color3.new(0, 0, 0), 0)
+		g.Parent = row
+		local lg = UI.new("Frame", { Parent = row, BackgroundTransparency = 1, Size = UDim2.fromOffset(38, 38), Position = UDim2.fromOffset(6, 3), ZIndex = 2 })
+		local nm = UI.text({ Parent = row, Text = "", FontFace = UI.F.black, TextSize = 19, Position = UDim2.fromOffset(52, 0), Size = UDim2.fromOffset(190, 44), ZIndex = 3 })
+		local poss = UI.new("Frame", { Parent = row, BackgroundColor3 = UI.C.gold, Size = UDim2.fromOffset(10, 10), Position = UDim2.fromOffset(238, 17), ZIndex = 3, Visible = false })
+		UI.new("UICorner", { CornerRadius = UDim.new(0.5, 0), Parent = poss })
+		local sbox = UI.new("Frame", { Parent = row, BackgroundColor3 = UI.C.ink, BackgroundTransparency = 0.2, Size = UDim2.fromOffset(70, 44), Position = UDim2.fromOffset(260, 0), ZIndex = 2 })
+		local sc = UI.text({ Parent = sbox, Text = "0", FontFace = UI.F.black, TextSize = 28, Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 3 })
+		R[side] = { g = g, lg = lg, nm = nm, poss = poss, sc = sc }
+	end
+	local info = UI.new("Frame", { Parent = panel, BackgroundColor3 = UI.C.ink, Size = UDim2.fromOffset(330, 44), Position = UDim2.fromOffset(0, 88) })
+	UI.corner(10).Parent = info
+	local q = UI.text({ Parent = info, Text = "", FontFace = UI.F.black, TextSize = 16, TextColor3 = UI.C.cyan, Position = UDim2.fromOffset(12, 0), Size = UDim2.fromOffset(44, 44) })
+	local clock = UI.text({ Parent = info, Text = "", FontFace = UI.F.black, TextSize = 20, Position = UDim2.fromOffset(56, 0), Size = UDim2.fromOffset(70, 44) })
+	local dd = UI.text({ Parent = info, Text = "", FontFace = UI.F.black, TextSize = 17, TextColor3 = UI.C.gold, Position = UDim2.fromOffset(130, 0), Size = UDim2.fromOffset(120, 44) })
+	local spot = UI.text({ Parent = info, Text = "", FontFace = UI.F.bold, TextSize = 12, TextColor3 = UI.C.muted, Position = UDim2.fromOffset(250, 0), Size = UDim2.fromOffset(74, 44),
+		TextXAlignment = Enum.TextXAlignment.Right })
+	return {
+		frame = hold,
+		update = function(st)
+			for _, side in { "away", "home" } do
+				local t = Teams.byId[st[side]]
+				local r = R[side]
+				local prim = UI.hex(t.primary)
+				r.g.Color = ColorSequence.new(UI.shade(prim, 0.08), UI.shade(prim, -0.45))
+				setLogo(r.lg, t, t.id)
+				r.nm.Text = string.upper(t.name)
+				r.nm.TextColor3 = UI.onColor(prim)
+				scoreFlash(r.sc, st.score[side])
+				r.poss.Visible = st.poss == side and st.phase ~= "intro" and st.phase ~= "coin"
+			end
+			q.Text = if st.ot then "OT" else C.ordinal(st.q)
+			clock.Text = C.clockText(st.clock)
+			local a, b = ddText(st)
+			dd.Text, spot.Text = a, b
+		end,
+	}
+end
+
+------------------------------------------------------------------ ARENA
+local function arena(root: Instance)
+	local hold = UI.new("Frame", { Parent = root, BackgroundTransparency = 1, Size = UDim2.fromOffset(640, 92), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -14) })
+	scaleTo(hold, Vector2.new(900, 600))
+	local W = {}
+	for i, side in { "away", "home" } do
+		local left = i == 1
+		local wing = UI.new("Frame", { Parent = hold, Size = UDim2.fromOffset(250, 58), Position = UDim2.fromOffset(if left then 0 else 390, 0), BackgroundColor3 = Color3.new(1, 1, 1),
+			ClipsDescendants = true })
+		UI.corner(12).Parent = wing
+		local g = UI.grad(Color3.new(1, 1, 1), Color3.new(0, 0, 0), if left then 0 else 180)
+		g.Parent = wing
+		local lg = UI.new("Frame", { Parent = wing, BackgroundTransparency = 1, Size = UDim2.fromOffset(48, 48), Position = UDim2.fromOffset(if left then 8 else 194, 5), ZIndex = 2 })
+		local nm = UI.text({ Parent = wing, Text = "", FontFace = UI.F.black, TextSize = 20, Position = UDim2.fromOffset(if left then 62 else 8, 0), Size = UDim2.fromOffset(130, 58), ZIndex = 3,
+			TextXAlignment = if left then Enum.TextXAlignment.Left else Enum.TextXAlignment.Right })
+		local sc = UI.text({ Parent = hold, Text = "0", FontFace = UI.F.black, TextSize = 40, Position = UDim2.fromOffset(if left then 196 else 384, 0), Size = UDim2.fromOffset(60, 58),
+			TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 5 })
+		local poss = UI.new("Frame", { Parent = hold, BackgroundColor3 = UI.C.gold, Size = UDim2.fromOffset(180, 4), Position = UDim2.fromOffset(if left then 20 else 440, 58), Visible = false })
+		W[side] = { g = g, lg = lg, nm = nm, sc = sc, poss = poss }
+	end
+	local center = UI.new("Frame", { Parent = hold, BackgroundColor3 = UI.C.ink, Size = UDim2.fromOffset(150, 58), Position = UDim2.fromOffset(245, 0), ZIndex = 4 })
+	UI.corner(12).Parent = center
+	UI.stroke(UI.C.cyan, 1.5, 0.3).Parent = center
+	local clock = UI.text({ Parent = center, Text = "", FontFace = UI.F.black, TextSize = 26, Size = UDim2.new(1, 0, 0, 34), Position = UDim2.fromOffset(0, 4), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 5 })
+	local q = UI.text({ Parent = center, Text = "", FontFace = UI.F.bold, TextSize = 12, TextColor3 = UI.C.cyan, Size = UDim2.new(1, 0, 0, 16), Position = UDim2.fromOffset(0, 37),
+		TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 5 })
+	local pill = UI.new("Frame", { Parent = hold, BackgroundColor3 = UI.C.gold, Size = UDim2.fromOffset(240, 26), Position = UDim2.fromOffset(200, 64) })
+	UI.corner(13).Parent = pill
+	local dd = UI.text({ Parent = pill, Text = "", FontFace = UI.F.black, TextSize = 15, TextColor3 = UI.C.ink, Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center })
+	return {
+		frame = hold,
+		update = function(st)
+			for _, side in { "away", "home" } do
+				local t = Teams.byId[st[side]]
+				local w = W[side]
+				local prim = UI.hex(t.primary)
+				w.g.Color = ColorSequence.new(UI.shade(prim, 0.1), UI.shade(prim, -0.55))
+				setLogo(w.lg, t, t.id)
+				w.nm.Text = string.upper(t.name)
+				w.nm.TextColor3 = UI.onColor(prim)
+				scoreFlash(w.sc, st.score[side])
+				w.poss.Visible = st.poss == side and st.phase ~= "intro" and st.phase ~= "coin"
+			end
+			clock.Text = C.clockText(st.clock)
+			local a, b = ddText(st)
+			q.Text = (if st.ot then "OT" else C.ordinal(st.q)) .. (if st.phase == "presnap" and st.userOff then "   :" .. string.format("%02d", math.ceil(st.pc)) else "")
+			dd.Text = a .. (if b ~= "" then "   " .. b else "")
+		end,
+	}
+end
+
+function Bugs.build(root: Instance)
+	return { prime = prime(root), network = network(root), arena = arena(root) }
+end
+
+return Bugs
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="18">
           <Properties>
             <string name="Name">Cam</string>
             <string name="Source"><![CDATA[-- broadcast-style camera: menu flyover, behind-the-play game cam
@@ -3796,6 +4503,9 @@ local RS = game:GetService("ReplicatedStorage")
 local C = require(RS:WaitForChild("RFL"):WaitForChild("Const"))
 
 local Cam = {}
+local Menu = require(script.Parent:WaitForChild("Menu"))
+-- back, up, fov per preset
+local PRESET = { broadcast = { 46, 26, 60 }, close = { 32, 16, 56 }, high = { 30, 62, 58 } }
 local cam = workspace.CurrentCamera
 local st: any = { phase = "menu" }
 local focus = Vector3.new(0, 0, 0)
@@ -3836,6 +4546,15 @@ local function step(dt: number)
 		cam.CFrame = CFrame.lookAt(camPos, focus)
 		return
 	end
+	if phase == "intro" or phase == "coin" then
+		local ang = t * 0.12
+		local r = if phase == "coin" then 26 else 60
+		camPos = camPos:Lerp(Vector3.new(math.cos(ang) * r, if phase == "coin" then 10 else 18, math.sin(ang) * r), k)
+		focus = focus:Lerp(Vector3.new(0, if phase == "coin" then 4 else 5, 0), k)
+		cam.FieldOfView = 55
+		cam.CFrame = CFrame.lookAt(camPos, focus)
+		return
+	end
 	if phase == "halftime" then
 		local ang = t * 0.06
 		camPos = camPos:Lerp(Vector3.new(math.cos(ang) * 180, 55, math.sin(ang) * 200), k)
@@ -3848,25 +4567,25 @@ local function step(dt: number)
 	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local ball = ballPart()
 	local target = Vector3.new(0, 0, st.los or 0)
-	local wantBack, wantUp = 34, 18
+	local pr = PRESET[Menu.settings.cam] or PRESET.broadcast
+	local wantBack, wantUp = pr[1], pr[2]
 	if phase == "playcall" then
 		target = Vector3.new(0, 0, (st.los or 0) + look.Z * 2)
-		wantBack, wantUp = 30, 22
+		wantBack, wantUp = pr[1] * 0.9, pr[2] * 1.15
 	elseif phase == "presnap" then
 		target = Vector3.new(0, 0, (st.los or 0))
 		if root then
 			target = Vector3.new(root.Position.X * 0.3, 0, st.los + (root.Position.Z - st.los) * 0.35)
 		end
-		wantBack, wantUp = 30, 16
 	elseif phase == "kickaim" or phase == "kicksetup" then
 		target = if ball then Vector3.new(ball.Position.X, 0, ball.Position.Z) else target
-		wantBack, wantUp = 30, 14
+		wantBack, wantUp = pr[1] * 0.85, pr[2] * 0.8
 	elseif phase == "live" or phase == "result" then
 		local kickLive = st.kick ~= nil
 		if kickLive and ball and ball.Anchored and ball.Position.Y > 3 then
 			-- follow the ball in the air on kicks
 			target = Vector3.new(ball.Position.X * 0.8, 0, ball.Position.Z)
-			wantBack, wantUp = 46, 28
+			wantBack, wantUp = pr[1] * 1.25, pr[2] * 1.2
 		elseif root and st.role ~= "qb" and st.role ~= "none" then
 			target = Vector3.new(root.Position.X * 0.85, 0, root.Position.Z)
 			if ball and ball.Anchored and ball.Position.Y > 3 then
@@ -3878,7 +4597,7 @@ local function step(dt: number)
 				target = Vector3.new(root.Position.X * 0.7, 0, root.Position.Z + look.Z * 6)
 			end
 			if ball.Anchored and ball.Position.Y > 3 then
-				wantBack, wantUp = 40, 22
+				wantBack, wantUp = pr[1] * 1.1, pr[2] * 1.1
 			end
 		end
 	end
@@ -3892,7 +4611,7 @@ local function step(dt: number)
 		cf *= CFrame.new((math.random() - 0.5) * shake, (math.random() - 0.5) * shake, 0)
 		shake *= math.exp(-dt * 8)
 	end
-	cam.FieldOfView = 58
+	cam.FieldOfView = pr[3]
 	cam.CFrame = cf
 end
 
@@ -3904,7 +4623,7 @@ return Cam
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="16">
+        <Item class="ModuleScript" referent="19">
           <Properties>
             <string name="Name">Hud</string>
             <string name="Source"><![CDATA[-- in-game HUD: scorebug, banners, ticker, receiver icons, action buttons, kick meter, pause, halftime/final
@@ -3915,6 +4634,9 @@ local RFL = RS:WaitForChild("RFL")
 local C = require(RFL:WaitForChild("Const"))
 local Teams = require(RFL:WaitForChild("Teams"))
 local UI = require(script.Parent:WaitForChild("UI"))
+local Bugs = require(script.Parent:WaitForChild("Bugs"))
+local Show = require(script.Parent:WaitForChild("Show"))
+local Menu = require(script.Parent:WaitForChild("Menu"))
 
 local Hud = {}
 local A: any -- actions
@@ -3951,7 +4673,7 @@ local KEYCOL = {
 	Color3.fromRGB(40, 132, 255), Color3.fromRGB(46, 204, 113), Color3.fromRGB(235, 64, 64),
 	Color3.fromRGB(250, 196, 20), Color3.fromRGB(168, 92, 255),
 }
-local KEYNAME = { "1", "2", "3", "4", "5" }
+local KEYNAME = { "1", "2", "3", "4", "RB" }
 
 local function team(id: string)
 	return Teams.byId[id]
@@ -3968,70 +4690,25 @@ local function scaleTo(o: Instance, base: Vector2)
 	cam:GetPropertyChangedSignal("ViewportSize"):Connect(upd)
 end
 
------------------------------------------------------------------- scorebug
-local function teamBlock(parent: Instance, x: number)
-	local f = UI.new("Frame", { Parent = parent, Size = UDim2.fromOffset(176, 52), Position = UDim2.fromOffset(x, 0), BackgroundColor3 = UI.C.panel, ClipsDescendants = true })
-	local col = UI.new("Frame", { Parent = f, Size = UDim2.fromOffset(110, 52), BackgroundColor3 = UI.C.red })
-	local g = UI.grad(Color3.new(1, 1, 1), Color3.fromRGB(170, 170, 170), 90)
-	g.Parent = col
-	local abbr = UI.text({ Parent = col, Text = "AAA", FontFace = UI.F.black, TextSize = 26, Size = UDim2.fromScale(1, 1), Position = UDim2.fromOffset(0, -2),
-		TextXAlignment = Enum.TextXAlignment.Center })
-	local rec = UI.new("Frame", { Parent = col, Size = UDim2.new(1, 0, 0, 4), Position = UDim2.new(0, 0, 1, -4), BackgroundColor3 = UI.C.gold })
-	local score = UI.text({ Parent = f, Text = "0", FontFace = UI.F.black, TextSize = 32, Size = UDim2.fromOffset(66, 52), Position = UDim2.fromOffset(110, 0),
-		TextXAlignment = Enum.TextXAlignment.Center })
-	local poss = UI.new("Frame", { Parent = f, Size = UDim2.fromOffset(10, 6), Position = UDim2.fromOffset(160, 6), BackgroundColor3 = UI.C.gold, Visible = false })
-	UI.corner(3).Parent = poss
-	return { frame = f, col = col, abbr = abbr, score = score, poss = poss, bar = rec }
-end
-
+------------------------------------------------------------------ scorebugs + ticker
+local bugs: any = nil
 local function buildBug()
-	local hold = UI.new("Frame", { Parent = root, BackgroundTransparency = 1, Size = UDim2.fromOffset(820, 52), AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -14) })
-	scaleTo(hold, Vector2.new(980, 600))
-	bug = UI.new("Frame", { Parent = hold, BackgroundColor3 = UI.C.panel, Size = UDim2.fromScale(1, 1) })
-	UI.stroke(Color3.new(0, 0, 0), 2, 0.4).Parent = bug
-	-- league tag
-	local tag = UI.new("Frame", { Parent = bug, BackgroundColor3 = Color3.fromRGB(10, 12, 18), Size = UDim2.fromOffset(70, 52) })
-	UI.text({ Parent = tag, Text = "RFL", FontFace = UI.F.black, TextSize = 20, Size = UDim2.fromOffset(70, 30), Position = UDim2.fromOffset(0, 4), TextXAlignment = Enum.TextXAlignment.Center })
-	UI.text({ Parent = tag, Text = "27", FontFace = UI.F.black, TextSize = 14, TextColor3 = UI.C.gold, Size = UDim2.fromOffset(70, 16), Position = UDim2.fromOffset(0, 30), TextXAlignment = Enum.TextXAlignment.Center })
-	B.away = teamBlock(bug, 70)
-	B.home = teamBlock(bug, 248)
-	local mid = UI.new("Frame", { Parent = bug, BackgroundColor3 = Color3.fromRGB(12, 14, 22), Size = UDim2.fromOffset(170, 52), Position = UDim2.fromOffset(426, 0) })
-	B.q = UI.text({ Parent = mid, Text = "1ST", FontFace = UI.F.black, TextSize = 20, TextColor3 = UI.C.muted, Size = UDim2.fromOffset(60, 52), Position = UDim2.fromOffset(10, 0),
+	bugs = Bugs.build(root)
+	local hold = UI.new("Frame", { Parent = root, BackgroundTransparency = 1, Size = UDim2.fromOffset(820, 60), AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -100) })
+	scaleTo(hold, Vector2.new(1000, 620))
+	smallPill = UI.new("Frame", { Parent = hold, BackgroundColor3 = UI.C.gold, Size = UDim2.fromOffset(220, 32), Position = UDim2.new(0.5, -110, 0, -40), Visible = false })
+	UI.corner(16).Parent = smallPill
+	smallText = UI.text({ Parent = smallPill, Text = "FIRST DOWN", FontFace = UI.F.black, TextSize = 16, TextColor3 = UI.C.ink, Size = UDim2.fromScale(1, 1),
 		TextXAlignment = Enum.TextXAlignment.Center })
-	B.clock = UI.text({ Parent = mid, Text = "4:00", FontFace = UI.F.black, TextSize = 26, Size = UDim2.fromOffset(84, 52), Position = UDim2.fromOffset(68, 0),
-		TextXAlignment = Enum.TextXAlignment.Center })
-	local pcBox = UI.new("Frame", { Parent = bug, BackgroundColor3 = Color3.fromRGB(36, 40, 54), Size = UDim2.fromOffset(38, 52), Position = UDim2.fromOffset(596, 0) })
-	B.pc = UI.text({ Parent = pcBox, Text = "", FontFace = UI.F.black, TextSize = 17, TextColor3 = UI.C.gold, Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center })
-	local dd = UI.new("Frame", { Parent = bug, BackgroundColor3 = UI.C.gold, Size = UDim2.fromOffset(186, 52), Position = UDim2.fromOffset(634, 0) })
-	B.dd = UI.text({ Parent = dd, Text = "1ST & 10", FontFace = UI.F.black, TextSize = 22, TextColor3 = Color3.fromRGB(16, 14, 8), Size = UDim2.new(1, 0, 0, 32),
-		Position = UDim2.fromOffset(0, 4), TextXAlignment = Enum.TextXAlignment.Center })
-	B.spot = UI.text({ Parent = dd, Text = "OWN 25", FontFace = UI.F.bold, TextSize = 12, TextColor3 = Color3.fromRGB(60, 46, 10), Size = UDim2.new(1, 0, 0, 14),
-		Position = UDim2.fromOffset(0, 34), TextXAlignment = Enum.TextXAlignment.Center })
-	-- small pill + ticker above the bug
-	smallPill = UI.new("Frame", { Parent = hold, BackgroundColor3 = UI.C.gold, Size = UDim2.fromOffset(200, 30), Position = UDim2.new(1, -200, 0, -36), Visible = false })
-	smallText = UI.text({ Parent = smallPill, Text = "FIRST DOWN", FontFace = UI.F.black, TextSize = 16, TextColor3 = Color3.fromRGB(16, 14, 8), Size = UDim2.fromScale(1, 1),
-		TextXAlignment = Enum.TextXAlignment.Center })
-	tickerFrame = UI.new("Frame", { Parent = hold, BackgroundColor3 = Color3.fromRGB(10, 12, 18), BackgroundTransparency = 0.15, Size = UDim2.fromOffset(560, 28), Position = UDim2.fromOffset(70, -34),
+	tickerFrame = UI.new("Frame", { Parent = root, BackgroundColor3 = UI.C.panel, BackgroundTransparency = 0.15, Size = UDim2.fromOffset(420, 30), Position = UDim2.new(1, -436, 0, 60),
 		Visible = false })
-	UI.new("Frame", { Parent = tickerFrame, BackgroundColor3 = UI.C.red, Size = UDim2.fromOffset(4, 28) })
-	tickerText = UI.text({ Parent = tickerFrame, Text = "", FontFace = UI.F.bold, TextSize = 14, Size = UDim2.new(1, -20, 1, 0), Position = UDim2.fromOffset(14, 0) })
-	hint = UI.text({ Parent = hold, Text = "", FontFace = UI.F.black, TextSize = 15, TextColor3 = UI.C.white, Size = UDim2.fromOffset(820, 20), Position = UDim2.fromOffset(0, -62),
+	UI.corner(8).Parent = tickerFrame
+	UI.new("Frame", { Parent = tickerFrame, BackgroundColor3 = UI.C.cyan, Size = UDim2.fromOffset(4, 30) })
+	tickerText = UI.text({ Parent = tickerFrame, Text = "", FontFace = UI.F.bold, TextSize = 13, Size = UDim2.new(1, -20, 1, 0), Position = UDim2.fromOffset(14, 0), TextScaled = false })
+	scaleTo(tickerFrame, Vector2.new(1000, 620))
+	hint = UI.text({ Parent = hold, Text = "", FontFace = UI.F.black, TextSize = 15, TextColor3 = UI.C.white, Size = UDim2.fromOffset(820, 20), Position = UDim2.fromOffset(0, -6),
 		TextXAlignment = Enum.TextXAlignment.Center, TextStrokeTransparency = 0.4 })
-end
-
-local function setTeamBlock(b, t, score: number, hasBall: boolean)
-	local prim, sec = UI.hex(t.primary), UI.hex(t.secondary)
-	b.col.BackgroundColor3 = prim
-	b.abbr.Text = t.id
-	b.abbr.TextColor3 = UI.onColor(prim)
-	b.bar.BackgroundColor3 = sec
-	if b.score.Text ~= tostring(score) then
-		b.score.Text = tostring(score)
-		b.score.TextColor3 = UI.C.gold
-		UI.tween(b.score, 1.2, { TextColor3 = UI.C.white })
-	end
-	b.poss.Visible = hasBall
 end
 
 ------------------------------------------------------------------ banner
@@ -4118,7 +4795,7 @@ local function buildButtons()
 	btnHolder = UI.new("Frame", { Parent = root, BackgroundTransparency = 1, Size = UDim2.fromOffset(250, 260), AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -16, 1, -84) })
 	scaleTo(btnHolder, Vector2.new(900, 520))
 	local spots = {
-		snap = { 120, 140, 120 }, dive = { 120, 140, 110 }, switch = { 10, 170, 90 }, jukeL = { 0, 70, 84 }, jukeR = { 160, 70, 84 },
+		snap = { 120, 140, 120 }, dive = { 120, 140, 110 }, switch = { 0, 60, 90 }, jukeL = { 0, 70, 84 }, jukeR = { 160, 70, 84 },
 		spin = { 80, 0, 84 }, sprint = { 10, 170, 90 },
 	}
 	for k, def in BTN do
@@ -4274,12 +4951,33 @@ end
 ------------------------------------------------------------------ pause + overlay
 local function buildPause()
 	pauseBtn = UI.button({ Parent = root, Text = "II", TextSize = 18, BackgroundColor3 = UI.C.panel, BackgroundTransparency = 0.2, Size = UDim2.fromOffset(44, 44),
-		Position = UDim2.fromOffset(16, 64) }, function()
+		Position = UDim2.new(1, -60, 0, 64) }, function()
 		Hud.togglePause()
 	end)
 	UI.corner(4).Parent = pauseBtn
 	pauseMenu = UI.new("Frame", { Parent = root, BackgroundColor3 = UI.C.bg, BackgroundTransparency = 0.25, Size = UDim2.fromScale(1, 1), Visible = false, ZIndex = 30 })
-	local box = UI.new("Frame", { Parent = pauseMenu, BackgroundColor3 = UI.C.panel, Size = UDim2.fromOffset(360, 250), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = 31 })
+	local box = UI.new("Frame", { Parent = pauseMenu, BackgroundColor3 = UI.C.panel, Size = UDim2.fromOffset(360, 380), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = 31 })
+	local camB = UI.button({ Parent = box, Text = "", TextSize = 16, BackgroundColor3 = UI.C.panel2, Size = UDim2.fromOffset(300, 48), Position = UDim2.fromOffset(30, 226), ZIndex = 32 }, function() end)
+	UI.corner(8).Parent = camB
+	local bugB = UI.button({ Parent = box, Text = "", TextSize = 16, BackgroundColor3 = UI.C.panel2, Size = UDim2.fromOffset(300, 48), Position = UDim2.fromOffset(30, 282), ZIndex = 32 }, function() end)
+	UI.corner(8).Parent = bugB
+	local function paintOpts()
+		camB.Text = "CAMERA:  " .. C.LABELS[Menu.settings.cam]
+		bugB.Text = "SCOREBUG:  " .. C.LABELS[Menu.settings.bug]
+	end
+	paintOpts()
+	Menu.onChange(paintOpts)
+	camB.Activated:Connect(function()
+		local i = table.find(C.CAMS, Menu.settings.cam) or 1
+		Menu.setValue("cam", C.CAMS[i % #C.CAMS + 1])
+	end)
+	bugB.Activated:Connect(function()
+		local i = table.find(C.BUGS, Menu.settings.bug) or 1
+		Menu.setValue("bug", C.BUGS[i % #C.BUGS + 1])
+		if st then
+			Hud.update(st)
+		end
+	end)
 	UI.corner(4).Parent = box
 	UI.new("Frame", { Parent = box, BackgroundColor3 = UI.C.gold, Size = UDim2.new(1, 0, 0, 4), ZIndex = 32 })
 	UI.text({ Parent = box, Text = "PAUSED", FontFace = UI.F.black, TextSize = 34, Size = UDim2.new(1, 0, 0, 60), Position = UDim2.fromOffset(0, 14),
@@ -4395,23 +5093,16 @@ function Hud.update(s)
 		overlay.Visible = false
 		return
 	end
-	local ht, at = team(s.home), team(s.away)
-	setTeamBlock(B.home, ht, s.score.home, s.poss == "home")
-	setTeamBlock(B.away, at, s.score.away, s.poss == "away")
-	B.q.Text = if s.ot then "OT" else C.ordinal(s.q)
-	B.clock.Text = C.clockText(s.clock)
-	local kickPhase = s.kick ~= nil and (s.phase == "kickaim" or s.phase == "kicksetup" or s.phase == "live")
-	if kickPhase then
-		local k = s.kick
-		B.dd.Text = if k.kind == "kickoff" then "KICKOFF" elseif k.kind == "punt" then "PUNT" elseif k.kind == "pat" then "PAT" else "FG " .. tostring(k.dist or "")
-		B.spot.Text = ""
-	else
-		local d = math.max(1, math.floor(s.dist + 0.5))
-		B.dd.Text = C.ordinal(s.down) .. " & " .. (if s.goal then "GOAL" elseif s.dist < 0.6 then "INCHES" else tostring(d))
-		B.spot.Text = s.spot
+	for k, b in bugs do
+		local on = k == Menu.settings.bug and s.phase ~= "intro"
+		b.frame.Visible = on
+		if on then
+			b.update(s)
+		end
 	end
-	B.pc.Text = if s.phase == "presnap" and s.userOff then tostring(math.ceil(s.pc)) else ""
-	B.pc.TextColor3 = if s.pc <= 5 then UI.C.red else UI.C.gold
+	Show.update(s)
+	-- move the ticker under the network bug's side when that bug is up
+	tickerFrame.Position = UDim2.new(1, -496, 0, 64)
 	if s.ticker and s.ticker ~= "" and s.ticker ~= tickerText.Text then
 		tickerText.Text = string.upper(s.ticker)
 		tickerFrame.Visible = true
@@ -4441,12 +5132,12 @@ function Hud.update(s)
 	elseif s.phase == "live" then
 		if s.role == "qb" then
 			list = { "sprint" }
-			h = "1-5  THROW      SHIFT  SPRINT      RUN PAST THE LINE TO SCRAMBLE"
+			h = "1 2 3 4 / R  THROW      SHIFT  SPRINT      RUN PAST THE LINE TO SCRAMBLE"
 		elseif s.role == "carrier" then
 			list = { "jukeL", "jukeR", "spin", "sprint" }
 			h = "Q / E  JUKE      F  SPIN      SHIFT  SPRINT"
 		elseif s.role == "defense" then
-			list = { "dive", "switch" }
+			list = { "dive", "switch", "sprint" }
 			h = "SPACE  DIVE      C  SWITCH      SHIFT  SPRINT"
 		end
 	elseif s.phase == "playcall" and s.needCall == nil and not s.userOff then
@@ -4480,6 +5171,7 @@ function Hud.init(actions)
 	root = UI.new("Frame", { Parent = gui, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Visible = false })
 	buildBanner()
 	buildBug()
+	Show.init(root, A)
 	buildButtons()
 	buildKick()
 	buildOverlay()
@@ -4495,7 +5187,7 @@ return Hud
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="17">
+        <Item class="ModuleScript" referent="20">
           <Properties>
             <string name="Name">Input</string>
             <string name="Source"><![CDATA[-- keyboard / gamepad controls + local juke/spin moves
@@ -4612,6 +5304,11 @@ function Input.init(actions)
 			end
 		end, keys[1], keys[2])
 	end
+	bind("RFLThrowRB", function()
+		if st.phase == "live" and st.role == "qb" then
+			A.throw(5)
+		end
+	end, K.R)
 	bind("RFLJukeL", function()
 		A.juke(-1)
 	end, K.Q)
@@ -4646,15 +5343,16 @@ return Input
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="18">
+        <Item class="ModuleScript" referent="21">
           <Properties>
             <string name="Name">Menu</string>
-            <string name="Source"><![CDATA[-- main menu, team select, loading screen
+            <string name="Source"><![CDATA[-- main menu, settings, matchup screen (Bobble Bowl style cards + ALL TEAMS grid), loading
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local RFL = RS:WaitForChild("RFL")
 local C = require(RFL:WaitForChild("Const"))
 local Teams = require(RFL:WaitForChild("Teams"))
+local Logo = require(RFL:WaitForChild("Logo"))
 local UI = require(script.Parent:WaitForChild("UI"))
 
 local Menu = {}
@@ -4662,141 +5360,196 @@ local gui: ScreenGui
 local mainPage: Frame
 local selectPage: Frame
 local loadPage: Frame
+local gridPage: Frame
+local setPage: Frame
 local loadBar: Frame
 local loadTip: TextLabel
+local loadLogos: Frame
 local onStart: (opts: any) -> () = function() end
 
-local settings = { diff = "pro", qlenIdx = 3, team = "CHI", opp = "MIL", home = true }
+Menu.settings = { diff = "pro", qlenIdx = 3, team = "CHI", opp = "GB", home = true, weather = "clear", time = "night", cam = "broadcast", bug = "prime" }
+local S = Menu.settings
+local listeners: { () -> () } = {}
 
 local TIPS = {
-	"PRESS 1-5 TO THROW TO THE RECEIVER WITH THAT ICON",
-	"Q AND E JUKE, F SPINS, SHIFT SPRINTS",
+	"PRESS 1, 2, 3, 4 TO THROW TO YOUR RECEIVERS  -  R THROWS TO THE RUNNING BACK",
+	"HOLD SHIFT TO SPRINT  -  Q AND E JUKE  -  F SPINS",
 	"ON DEFENSE PRESS C TO SWITCH TO THE PLAYER CLOSEST TO THE BALL",
 	"SPACE DIVES FOR A TACKLE ON DEFENSE",
 	"KICKS: TAP ONCE FOR POWER, AGAIN FOR ACCURACY",
-	"CHICAGO QB JAMES KOWALSKI HAS ONE OF THE BEST ARMS IN THE LEAGUE",
+	"THE GLOWING RING SHOWS THE PLAYER YOU ARE CONTROLLING",
+	"CHANGE THE SCOREBUG, CAMERA, WEATHER AND TIME IN SETTINGS",
 }
+
+local function changed()
+	for _, f in listeners do
+		f()
+	end
+end
+
+function Menu.onChange(f: () -> ())
+	table.insert(listeners, f)
+end
 
 local function fitScale(parent: Instance)
 	local s = UI.new("UIScale", { Parent = parent })
 	local cam = workspace.CurrentCamera
 	local function upd()
 		local v = cam.ViewportSize
-		s.Scale = math.clamp(math.min(v.X / 1280, v.Y / 720), 0.5, 1.35)
+		s.Scale = math.clamp(math.min(v.X / 1280, v.Y / 720), 0.45, 1.4)
 	end
 	upd()
 	cam:GetPropertyChangedSignal("ViewportSize"):Connect(upd)
 	return s
 end
 
-local function logo(parent: Instance, pos: UDim2, size: number)
-	local holder = UI.new("Frame", { Parent = parent, BackgroundTransparency = 1, Position = pos, Size = UDim2.fromOffset(size * 3.6, size * 1.35) })
-	local rfl = UI.text({ Parent = holder, Text = "RFL", FontFace = UI.F.black, TextSize = size, Size = UDim2.fromOffset(size * 2.3, size), Position = UDim2.new() })
-	UI.grad(Color3.new(1, 1, 1), Color3.fromRGB(190, 196, 210), 90).Parent = rfl
-	UI.text({ Parent = holder, Text = "27", FontFace = UI.F.black, TextSize = size, TextColor3 = UI.C.gold, Size = UDim2.fromOffset(size * 1.3, size), Position = UDim2.fromOffset(size * 2.25, 0) })
-	UI.new("Frame", { Parent = holder, BackgroundColor3 = UI.C.red, Size = UDim2.fromOffset(size * 1.7, math.max(3, size * 0.07)), Position = UDim2.fromOffset(size * 0.05, size * 1.04) })
-	UI.new("Frame", { Parent = holder, BackgroundColor3 = UI.C.gold, Size = UDim2.fromOffset(size * 1.0, math.max(3, size * 0.07)), Position = UDim2.fromOffset(size * 1.8, size * 1.04) })
-	UI.text({ Parent = holder, Text = "R O B L O X   F O O T B A L L   L E A G U E", FontFace = UI.F.bold, TextSize = math.max(10, size * 0.14), TextColor3 = UI.C.muted,
-		Size = UDim2.fromOffset(size * 3.6, size * 0.2), Position = UDim2.fromOffset(size * 0.05, size * 1.13) })
+local function box(parent: Instance)
+	return UI.new("Frame", { Parent = parent, BackgroundTransparency = 1, Size = UDim2.fromOffset(1280, 720), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5) })
+end
+
+local function logoText(parent: Instance, pos: UDim2, size: number)
+	local holder = UI.new("Frame", { Parent = parent, BackgroundTransparency = 1, Position = pos, Size = UDim2.fromOffset(size * 3.8, size * 1.4) })
+	local rfl = UI.text({ Parent = holder, Text = "RFL", FontFace = UI.F.black, TextSize = size, Size = UDim2.fromOffset(size * 2.2, size) })
+	UI.grad(Color3.new(1, 1, 1), Color3.fromRGB(170, 190, 225), 90).Parent = rfl
+	local n = UI.text({ Parent = holder, Text = "27", FontFace = UI.F.black, TextSize = size, Size = UDim2.fromOffset(size * 1.4, size), Position = UDim2.fromOffset(size * 2.12, 0) })
+	UI.grad(UI.C.cyan, UI.C.gold, 90).Parent = n
+	UI.edge(holder, UI.C.cyan, UDim2.fromOffset(size * 0.04, size * 1.05), UDim2.fromOffset(size * 3.3, math.max(2, size * 0.035)))
+	UI.text({ Parent = holder, Text = "R O B L O X    F O O T B A L L    L E A G U E", FontFace = UI.F.bold, TextSize = math.max(9, size * 0.12), TextColor3 = UI.C.muted,
+		Size = UDim2.fromOffset(size * 3.8, size * 0.2), Position = UDim2.fromOffset(size * 0.05, size * 1.13) })
 	return holder
 end
 
-local function stripes(parent: Frame, color: Color3, tr: number)
-	for i = 0, 6 do
-		UI.new("Frame", { Parent = parent, BackgroundColor3 = color, BackgroundTransparency = tr, Size = UDim2.new(0, 26, 2.2, 0),
-			Position = UDim2.new(0.1 + i * 0.22, 0, 0.5, 0), AnchorPoint = Vector2.new(0.5, 0.5), Rotation = 24, ZIndex = 1 })
+local function streaks(parent: Instance)
+	for i = 1, 5 do
+		local f = UI.new("Frame", { Parent = parent, BackgroundColor3 = if i % 2 == 0 then UI.C.cyan else UI.C.gold, BackgroundTransparency = 0.86 + i * 0.02,
+			Size = UDim2.new(0, 3 + i * 2, 2, 0), Position = UDim2.new(0.55 + i * 0.07, 0, 0.5, 0), AnchorPoint = Vector2.new(0.5, 0.5), Rotation = 28 })
+		UI.grad(Color3.new(1, 1, 1), Color3.new(1, 1, 1), 90, 1, 0).Parent = f
 	end
 end
 
-local function modeTile(parent: Instance, x: number, title: string, sub: string, tag: string, live: boolean, onClick: () -> ())
-	local w, h = 270, 330
-	local b = UI.button({ Parent = parent, Size = UDim2.fromOffset(w, h), Position = UDim2.fromOffset(x, 0), BackgroundColor3 = UI.C.panel, ClipsDescendants = true }, onClick)
-	UI.corner(4).Parent = b
+------------------------------------------------------------------ main page
+local function modeTile(parent: Instance, x: number, w: number, title: string, sub: string, tag: string, live: boolean, onClick: () -> ())
+	local h = 300
+	local b = UI.button({ Parent = parent, Size = UDim2.fromOffset(w, h), Position = UDim2.fromOffset(x, 0), BackgroundColor3 = Color3.new(1, 1, 1), ClipsDescendants = true }, onClick)
+	UI.corner(12).Parent = b
 	if live then
-		UI.grad(Color3.fromRGB(255, 196, 30), Color3.fromRGB(214, 70, 20), 125).Parent = b
-		b.BackgroundColor3 = Color3.new(1, 1, 1)
-		stripes(b, Color3.new(1, 1, 1), 0.88)
-		UI.stroke(Color3.fromRGB(255, 230, 150), 2, 0.2).Parent = b
+		UI.grad(Color3.fromRGB(46, 160, 255), Color3.fromRGB(20, 40, 120), 120).Parent = b
+		UI.stroke(UI.C.cyan, 2, 0.1).Parent = b
+		-- big field lines art
+		for i = 0, 5 do
+			UI.new("Frame", { Parent = b, BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.88, Size = UDim2.new(0, 2, 1.6, 0), Position = UDim2.new(0.12 + i * 0.17, 0, 0.5, 0),
+				AnchorPoint = Vector2.new(0.5, 0.5), Rotation = 24 })
+		end
+		local t1 = Teams.byId[S.team]
+		local lg = Logo.make(b, t1, 2)
+		lg.Size = UDim2.fromOffset(170, 170)
+		lg.Position = UDim2.fromOffset(w - 190, 24)
+		lg.Name = "HeroLogo"
 	else
-		UI.grad(Color3.fromRGB(46, 52, 66), Color3.fromRGB(20, 24, 34), 125).Parent = b
-		b.BackgroundColor3 = Color3.new(1, 1, 1)
-		stripes(b, Color3.new(1, 1, 1), 0.95)
-		UI.stroke(UI.C.line, 1.5, 0.2).Parent = b
+		UI.grad(Color3.fromRGB(34, 44, 70), Color3.fromRGB(12, 16, 28), 120).Parent = b
+		UI.stroke(UI.C.line, 1.2, 0.2).Parent = b
 	end
-	local ink = if live then Color3.fromRGB(20, 14, 8) else UI.C.white
-	UI.text({ Parent = b, Text = tag, FontFace = UI.F.bold, TextSize = 13, TextColor3 = if live then Color3.fromRGB(70, 30, 0) else UI.C.muted,
-		Position = UDim2.fromOffset(18, 16), Size = UDim2.fromOffset(w - 36, 16), ZIndex = 3 })
-	-- big watermark
-	UI.text({ Parent = b, Text = if live then "27" else "", FontFace = UI.F.black, TextSize = 190, TextColor3 = Color3.new(1, 1, 1), TextTransparency = 0.78,
-		Position = UDim2.fromOffset(-10, 40), Size = UDim2.fromOffset(w + 20, 190), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 2 })
-	UI.text({ Parent = b, Text = title, FontFace = UI.F.black, TextSize = 40, TextColor3 = ink, Position = UDim2.fromOffset(18, h - 104), Size = UDim2.fromOffset(w - 30, 44),
-		TextWrapped = true, ZIndex = 3 })
-	UI.text({ Parent = b, Text = sub, FontFace = UI.F.bold, TextSize = 14, TextColor3 = if live then Color3.fromRGB(60, 26, 0) else UI.C.muted,
-		Position = UDim2.fromOffset(18, h - 54), Size = UDim2.fromOffset(w - 30, 36), TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, ZIndex = 3 })
+	UI.text({ Parent = b, Text = tag, FontFace = UI.F.bold, TextSize = 12, TextColor3 = if live then UI.C.gold else UI.C.muted, Position = UDim2.fromOffset(20, 18),
+		Size = UDim2.fromOffset(w - 40, 16), ZIndex = 4 })
+	UI.text({ Parent = b, Text = title, FontFace = UI.F.black, TextSize = if live then 52 else 32, Position = UDim2.fromOffset(20, h - (if live then 112 else 96)),
+		Size = UDim2.fromOffset(w - 30, 56), TextWrapped = true, ZIndex = 4 })
+	UI.text({ Parent = b, Text = sub, FontFace = UI.F.bold, TextSize = 13, TextColor3 = if live then Color3.fromRGB(200, 225, 255) else UI.C.muted,
+		Position = UDim2.fromOffset(20, h - 50), Size = UDim2.fromOffset(w - 40, 34), TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, ZIndex = 4 })
 	if not live then
-		local rib = UI.new("Frame", { Parent = b, BackgroundColor3 = UI.C.gold, Size = UDim2.fromOffset(240, 30), Position = UDim2.fromOffset(w - 62, 52),
-			AnchorPoint = Vector2.new(0.5, 0.5), Rotation = 38, ZIndex = 4 })
-		UI.text({ Parent = rib, Text = "COMING SOON", FontFace = UI.F.black, TextSize = 15, TextColor3 = Color3.fromRGB(20, 16, 8), Size = UDim2.fromScale(1, 1),
-			TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 5 })
+		local rib = UI.new("Frame", { Parent = b, BackgroundColor3 = UI.C.gold, Size = UDim2.fromOffset(240, 28), Position = UDim2.fromOffset(w - 56, 48),
+			AnchorPoint = Vector2.new(0.5, 0.5), Rotation = 38, ZIndex = 5 })
+		UI.text({ Parent = rib, Text = "COMING SOON", FontFace = UI.F.black, TextSize = 14, TextColor3 = UI.C.ink, Size = UDim2.fromScale(1, 1),
+			TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 6 })
 	end
 	return b
 end
 
-local function chip(parent: Instance, x: number, label: string, get: () -> string, prev: () -> (), nxt: () -> ())
-	local f = UI.new("Frame", { Parent = parent, BackgroundColor3 = UI.C.panel, BackgroundTransparency = 0.1, Size = UDim2.fromOffset(300, 44), Position = UDim2.fromOffset(x, 0) })
-	UI.corner(4).Parent = f
-	UI.stroke(UI.C.line, 1, 0.3).Parent = f
-	UI.text({ Parent = f, Text = label, FontFace = UI.F.bold, TextSize = 12, TextColor3 = UI.C.muted, Position = UDim2.fromOffset(14, 0), Size = UDim2.fromOffset(120, 44) })
-	local val = UI.text({ Parent = f, Text = get(), FontFace = UI.F.black, TextSize = 17, Position = UDim2.fromOffset(150, 0), Size = UDim2.fromOffset(110, 44),
-		TextXAlignment = Enum.TextXAlignment.Center })
-	local function refresh()
-		val.Text = get()
-	end
-	UI.button({ Parent = f, Text = "<", TextSize = 18, BackgroundTransparency = 1, Size = UDim2.fromOffset(30, 44), Position = UDim2.fromOffset(128, 0) }, function()
-		prev()
-		refresh()
-	end)
-	UI.button({ Parent = f, Text = ">", TextSize = 18, BackgroundTransparency = 1, Size = UDim2.fromOffset(30, 44), Position = UDim2.fromOffset(262, 0) }, function()
-		nxt()
-		refresh()
-	end)
-end
-
+local heroTile: TextButton
 local function buildMain()
 	mainPage = UI.new("Frame", { Parent = gui, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1) })
 	local shade = UI.new("Frame", { Parent = mainPage, BackgroundColor3 = UI.C.bg, Size = UDim2.fromScale(1, 1) })
-	UI.grad(UI.C.bg, UI.C.bg, 0, 0.05, 0.75).Parent = shade
-	local box = UI.new("Frame", { Parent = mainPage, BackgroundTransparency = 1, Size = UDim2.fromOffset(1280, 720), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5) })
-	fitScale(box)
-	logo(box, UDim2.fromOffset(70, 60), 110)
-	local tiles = UI.new("Frame", { Parent = box, BackgroundTransparency = 1, Position = UDim2.fromOffset(70, 270), Size = UDim2.fromOffset(900, 330) })
-	modeTile(tiles, 0, "PLAY NOW", "Pick any two teams and play a full game vs the CPU.", "QUICK GAME", true, function()
+	UI.grad(UI.C.bg, UI.C.bg, 0, 0.02, 0.8).Parent = shade
+	local b = box(mainPage)
+	fitScale(b)
+	streaks(b)
+	logoText(b, UDim2.fromOffset(70, 56), 118)
+	local tiles = UI.new("Frame", { Parent = b, BackgroundTransparency = 1, Position = UDim2.fromOffset(70, 290), Size = UDim2.fromOffset(1140, 300) })
+	heroTile = modeTile(tiles, 0, 520, "PLAY NOW", "Pick any two of the 32 teams. Coin toss, full game, your rules.", "QUICK GAME", true, function()
 		Menu.showSelect()
 	end)
-	modeTile(tiles, 290, "FRANCHISE", "Run a team for years. Draft, trade, build a dynasty.", "CAREER", false, function() end)
-	modeTile(tiles, 580, "ULTIMATE TEAM", "Open packs, collect players, build your squad.", "RFL UT", false, function() end)
-	local bar = UI.new("Frame", { Parent = box, BackgroundTransparency = 1, Position = UDim2.fromOffset(70, 625), Size = UDim2.fromOffset(900, 44) })
-	chip(bar, 0, "DIFFICULTY", function()
-		return C.DIFF[settings.diff].label
-	end, function()
-		local i = table.find(C.DIFF_ORDER, settings.diff) or 2
-		settings.diff = C.DIFF_ORDER[(i - 2) % #C.DIFF_ORDER + 1]
-	end, function()
-		local i = table.find(C.DIFF_ORDER, settings.diff) or 2
-		settings.diff = C.DIFF_ORDER[i % #C.DIFF_ORDER + 1]
+	modeTile(tiles, 540, 290, "FRANCHISE", "Run a team for years. Draft, trade, build a dynasty.", "CAREER", false, function() end)
+	modeTile(tiles, 850, 290, "ULTIMATE TEAM", "Open packs, collect players, build your squad.", "RFL UT", false, function() end)
+	local setBtn = UI.button({ Parent = b, Text = "SETTINGS", TextSize = 16, Size = UDim2.fromOffset(200, 46), Position = UDim2.fromOffset(70, 616), BackgroundColor3 = UI.C.panel2 }, function()
+		Menu.showSettings()
 	end)
-	chip(bar, 316, "QUARTER", function()
-		return tostring(C.QLEN[settings.qlenIdx] // 60) .. " MIN"
-	end, function()
-		settings.qlenIdx = math.max(1, settings.qlenIdx - 1)
-	end, function()
-		settings.qlenIdx = math.min(#C.QLEN, settings.qlenIdx + 1)
-	end)
-	UI.text({ Parent = box, Text = "v" .. C.VERSION, FontFace = UI.F.bold, TextSize = 12, TextColor3 = UI.C.muted, Position = UDim2.fromOffset(1140, 690), Size = UDim2.fromOffset(120, 20),
+	UI.corner(8).Parent = setBtn
+	UI.stroke(UI.C.line, 1.2, 0.2).Parent = setBtn
+	local sumL = UI.text({ Parent = b, Text = "", FontFace = UI.F.bold, TextSize = 13, TextColor3 = UI.C.muted, Position = UDim2.fromOffset(290, 616), Size = UDim2.fromOffset(700, 46) })
+	local function sum()
+		sumL.Text = string.format("%s   |   %d MIN QUARTERS   |   %s   |   %s   |   %s SCOREBUG", C.DIFF[S.diff].label, C.QLEN[S.qlenIdx] // 60, C.LABELS[S.weather],
+			C.LABELS[S.time], C.LABELS[S.bug])
+	end
+	sum()
+	Menu.onChange(sum)
+	UI.text({ Parent = b, Text = "v" .. C.VERSION, FontFace = UI.F.bold, TextSize = 12, TextColor3 = UI.C.muted, Position = UDim2.fromOffset(1110, 688), Size = UDim2.fromOffset(120, 20),
 		TextXAlignment = Enum.TextXAlignment.Right })
 end
 
------------------------------------------------------------------- team select
+------------------------------------------------------------------ settings sheet
+local function optRow(parent: Instance, y: number, label: string, key: string, list: { string }, labelOf: (string) -> string)
+	UI.text({ Parent = parent, Text = label, FontFace = UI.F.bold, TextSize = 13, TextColor3 = UI.C.muted, Position = UDim2.fromOffset(28, y), Size = UDim2.fromOffset(180, 42) })
+	local btns = {}
+	local function paint()
+		for v, bt in btns do
+			local on = tostring(S[key]) == v
+			bt.BackgroundColor3 = if on then UI.C.gold else UI.C.panel2
+			bt.TextColor3 = if on then UI.C.ink else UI.C.white
+		end
+	end
+	for i, v in list do
+		local bt = UI.button({ Parent = parent, Text = labelOf(v), TextSize = 14, Size = UDim2.fromOffset(118, 40), Position = UDim2.fromOffset(200 + (i - 1) * 126, y) }, function()
+			if key == "qlenIdx" then
+				S.qlenIdx = tonumber(v) or 3
+			else
+				S[key] = v
+			end
+			paint()
+			changed()
+		end)
+		UI.corner(6).Parent = bt
+		btns[v] = bt
+	end
+	paint()
+	Menu.onChange(paint)
+end
+
+local function buildSettings()
+	setPage = UI.new("Frame", { Parent = gui, BackgroundColor3 = UI.C.bg, BackgroundTransparency = 0.35, Size = UDim2.fromScale(1, 1), Visible = false, ZIndex = 5 })
+	local b = box(setPage)
+	fitScale(b)
+	local p = UI.new("Frame", { Parent = b, Size = UDim2.fromOffset(880, 520), Position = UDim2.fromOffset(200, 100) })
+	UI.glass(p, 0.06)
+	UI.edge(p, UI.C.cyan, UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 3))
+	UI.text({ Parent = p, Text = "SETTINGS", FontFace = UI.F.black, TextSize = 34, Position = UDim2.fromOffset(28, 18), Size = UDim2.fromOffset(400, 44) })
+	local qlist = {}
+	for i = 1, #C.QLEN do
+		table.insert(qlist, tostring(i))
+	end
+	optRow(p, 80, "DIFFICULTY", "diff", C.DIFF_ORDER, function(v) return C.DIFF[v].label end)
+	optRow(p, 130, "QUARTER LENGTH", "qlenIdx", qlist, function(v) return tostring(C.QLEN[tonumber(v) or 1] // 60) .. " MIN" end)
+	optRow(p, 180, "WEATHER", "weather", C.WEATHER, function(v) return C.LABELS[v] end)
+	optRow(p, 230, "TIME OF DAY", "time", C.TIMES, function(v) return C.LABELS[v] end)
+	optRow(p, 280, "CAMERA", "cam", C.CAMS, function(v) return C.LABELS[v] end)
+	optRow(p, 330, "SCOREBUG", "bug", C.BUGS, function(v) return C.LABELS[v] end)
+	UI.text({ Parent = p, Text = "Camera and scorebug can also be changed from the pause menu during a game.", FontFace = UI.F.med, TextSize = 13, TextColor3 = UI.C.muted,
+		Position = UDim2.fromOffset(28, 390), Size = UDim2.fromOffset(800, 20) })
+	local done = UI.button({ Parent = p, Text = "DONE", TextSize = 20, BackgroundColor3 = UI.C.gold, TextColor3 = UI.C.ink, Size = UDim2.fromOffset(240, 52), Position = UDim2.fromOffset(612, 446) }, function()
+		setPage.Visible = false
+	end)
+	UI.corner(8).Parent = done
+end
+
+------------------------------------------------------------------ matchup cards
 local cards = {}
 
 local function teamIndex(id: string): number
@@ -4808,149 +5561,251 @@ local function teamIndex(id: string): number
 	return 1
 end
 
-local function fillCard(card, t)
+local function fillCard(card, t, isUser: boolean, homeSide: boolean)
 	local prim, sec = UI.hex(t.primary), UI.hex(t.secondary)
-	card.head.BackgroundColor3 = prim
-	card.grad.Color = ColorSequence.new(UI.shade(prim, 0.1), UI.shade(prim, -0.55))
+	card.grad.Color = ColorSequence.new(UI.shade(prim, 0.12), UI.shade(prim, -0.65))
 	card.accent.BackgroundColor3 = sec
 	card.water.Text = t.id
 	card.city.Text = string.upper(t.city)
 	card.name.Text = string.upper(t.name)
 	card.ovr.Text = tostring(t.ovr)
-	card.ovrBox.BackgroundColor3 = sec
-	card.ovr.TextColor3 = UI.onColor(sec)
-	card.offdef.Text = string.format("OFF  %d     DEF  %d", t.off, t.def)
-	-- stars
-	local list = {}
-	for _, slot in { "QB", "RB", "WR1", "TE", "WR2", "LE", "DT", "RE", "LB1", "CB1", "FS", "SS" } do
-		if t.stars[slot] then
-			table.insert(list, t.roster[slot])
-		end
-	end
-	table.sort(list, function(a, b)
-		if a.slot == "QB" then
-			return true
-		elseif b.slot == "QB" then
-			return false
-		end
-		return a.ovr > b.ovr
-	end)
-	for i, row in card.rows do
-		local p = list[i]
-		if p then
-			row.pos.Text = p.pos
-			row.name.Text = string.upper(p.first .. " " .. p.last)
-			row.ovr.Text = tostring(p.ovr)
-			row.frame.Visible = true
-		else
-			row.frame.Visible = false
+	card.offdef.Text = string.format("OFF %d   DEF %d", t.off, t.def)
+	local qb = t.roster.QB
+	card.qb.Text = string.format("QB  %s %s  %d", string.upper(qb.first), string.upper(qb.last), qb.ovr)
+	card.who.Text = (if isUser then "YOU" else "CPU") .. "  -  " .. (if homeSide then "HOME" else "AWAY")
+	card.who.TextColor3 = if isUser then UI.C.ink else UI.C.white
+	card.whoBg.BackgroundColor3 = if isUser then UI.C.gold else UI.C.panel2
+	card.logoHolder:ClearAllChildren()
+	local lg = Logo.make(card.logoHolder, t, 3)
+	lg.Size = UDim2.fromScale(1, 1)
+end
+
+local function refreshCards()
+	-- left card = away, right card = home
+	local awayId = if S.home then S.opp else S.team
+	local homeId = if S.home then S.team else S.opp
+	fillCard(cards.away, Teams.byId[awayId], not S.home, false)
+	fillCard(cards.home, Teams.byId[homeId], S.home, true)
+	if heroTile then
+		local old = heroTile:FindFirstChild("HeroLogo")
+		if old then
+			local pos, size = old.Position, old.Size
+			old:Destroy()
+			local lg = Logo.make(heroTile, Teams.byId[S.team], 2)
+			lg.Size, lg.Position, lg.Name = size, pos, "HeroLogo"
 		end
 	end
 end
 
-local function makeCard(parent: Instance, x: number, who: string, key: string)
-	local w, h = 380, 470
+local gridSide = "home"
+local function keyFor(side: string): string
+	-- which setting holds this card's team
+	if side == "home" then
+		return if S.home then "team" else "opp"
+	end
+	return if S.home then "opp" else "team"
+end
+
+local function setTeam(side: string, id: string)
+	local k = keyFor(side)
+	local otherK = if k == "team" then "opp" else "team"
+	if S[otherK] == id then
+		S[otherK] = S[k] -- picking the opponent swaps the two
+	end
+	S[k] = id
+	refreshCards()
+end
+
+local function makeCard(parent: Instance, x: number, side: string)
+	local w, h = 420, 480
 	local f = UI.new("Frame", { Parent = parent, BackgroundColor3 = Color3.new(1, 1, 1), Size = UDim2.fromOffset(w, h), Position = UDim2.fromOffset(x, 0), ClipsDescendants = true })
-	UI.corner(4).Parent = f
-	local grad = UI.grad(Color3.new(0.2, 0.2, 0.3), Color3.new(0, 0, 0), 100)
+	UI.corner(14).Parent = f
+	local grad = UI.grad(Color3.new(0.2, 0.2, 0.3), Color3.new(0, 0, 0), 115)
 	grad.Parent = f
-	UI.stroke(Color3.new(1, 1, 1), 1.5, 0.75).Parent = f
-	local water = UI.text({ Parent = f, Text = "", FontFace = UI.F.black, TextSize = 200, TextTransparency = 0.88, Position = UDim2.fromOffset(-20, 70), Size = UDim2.fromOffset(w + 60, 200) })
-	local head = UI.new("Frame", { Parent = f, Size = UDim2.fromOffset(w, 38), BackgroundColor3 = UI.C.panel })
-	UI.text({ Parent = head, Text = who, FontFace = UI.F.black, TextSize = 18, Position = UDim2.fromOffset(16, 0), Size = UDim2.fromOffset(200, 38) })
-	local accent = UI.new("Frame", { Parent = f, Size = UDim2.fromOffset(w, 4), Position = UDim2.fromOffset(0, 38), BackgroundColor3 = UI.C.gold })
-	local city = UI.text({ Parent = f, Text = "", FontFace = UI.F.bold, TextSize = 18, TextColor3 = Color3.fromRGB(220, 225, 235), Position = UDim2.fromOffset(22, 62), Size = UDim2.fromOffset(260, 22) })
-	local name = UI.text({ Parent = f, Text = "", FontFace = UI.F.black, TextSize = 46, Position = UDim2.fromOffset(20, 84), Size = UDim2.fromOffset(300, 52) })
-	local ovrBox = UI.new("Frame", { Parent = f, Size = UDim2.fromOffset(70, 70), Position = UDim2.fromOffset(w - 92, 62), BackgroundColor3 = UI.C.gold })
-	UI.corner(4).Parent = ovrBox
-	UI.text({ Parent = ovrBox, Text = "OVR", FontFace = UI.F.bold, TextSize = 11, TextColor3 = Color3.fromRGB(30, 30, 30), Size = UDim2.new(1, 0, 0, 20), Position = UDim2.fromOffset(0, 4),
+	UI.stroke(Color3.new(1, 1, 1), 1.5, 0.7).Parent = f
+	local water = UI.text({ Parent = f, Text = "", FontFace = UI.F.black, TextSize = 220, TextTransparency = 0.9, Position = UDim2.fromOffset(-20, 230), Size = UDim2.fromOffset(w + 60, 220) })
+	local accent = UI.new("Frame", { Parent = f, Size = UDim2.new(1, 0, 0, 5), BackgroundColor3 = UI.C.gold })
+	local whoBg = UI.new("Frame", { Parent = f, Size = UDim2.fromOffset(150, 30), Position = UDim2.fromOffset(18, 20), BackgroundColor3 = UI.C.gold })
+	UI.corner(6).Parent = whoBg
+	local who = UI.text({ Parent = whoBg, Text = "", FontFace = UI.F.black, TextSize = 14, Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center })
+	local logoHolder = UI.new("Frame", { Parent = f, BackgroundTransparency = 1, Size = UDim2.fromOffset(190, 190), Position = UDim2.fromOffset((w - 190) / 2, 52) })
+	local city = UI.text({ Parent = f, Text = "", FontFace = UI.F.bold, TextSize = 17, TextColor3 = Color3.fromRGB(220, 230, 245), Position = UDim2.fromOffset(0, 254), Size = UDim2.fromOffset(w, 22),
 		TextXAlignment = Enum.TextXAlignment.Center })
-	local ovr = UI.text({ Parent = ovrBox, Text = "", FontFace = UI.F.black, TextSize = 34, Size = UDim2.new(1, 0, 0, 40), Position = UDim2.fromOffset(0, 22), TextXAlignment = Enum.TextXAlignment.Center })
-	local offdef = UI.text({ Parent = f, Text = "", FontFace = UI.F.bold, TextSize = 14, TextColor3 = Color3.fromRGB(220, 225, 235), Position = UDim2.fromOffset(22, 142), Size = UDim2.fromOffset(300, 20) })
-	UI.text({ Parent = f, Text = "STAR PLAYERS", FontFace = UI.F.bold, TextSize = 12, TextColor3 = UI.C.gold, Position = UDim2.fromOffset(22, 180), Size = UDim2.fromOffset(300, 16) })
-	local rows = {}
-	for i = 1, 6 do
-		local r = UI.new("Frame", { Parent = f, BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.55, Size = UDim2.fromOffset(w - 40, 34), Position = UDim2.fromOffset(20, 200 + (i - 1) * 38) })
-		UI.corner(3).Parent = r
-		local pos = UI.text({ Parent = r, Text = "", FontFace = UI.F.black, TextSize = 13, TextColor3 = UI.C.gold, Position = UDim2.fromOffset(10, 0), Size = UDim2.fromOffset(44, 34) })
-		local nm = UI.text({ Parent = r, Text = "", FontFace = UI.F.heavy, TextSize = 15, Position = UDim2.fromOffset(58, 0), Size = UDim2.fromOffset(240, 34) })
-		local ov = UI.text({ Parent = r, Text = "", FontFace = UI.F.black, TextSize = 17, Position = UDim2.fromOffset(w - 100, 0), Size = UDim2.fromOffset(50, 34), TextXAlignment = Enum.TextXAlignment.Right })
-		rows[i] = { frame = r, pos = pos, name = nm, ovr = ov }
-	end
-	local card = { frame = f, head = head, grad = grad, accent = accent, water = water, city = city, name = name, ovr = ovr, ovrBox = ovrBox, offdef = offdef, rows = rows }
-	local function shift(d: number)
-		local i = teamIndex(settings[key])
-		local n = #Teams.list
-		local j = (i - 1 + d) % n + 1
-		local otherKey = if key == "team" then "opp" else "team"
-		if Teams.list[j].id == settings[otherKey] then
-			j = (j - 1 + d) % n + 1
-		end
-		settings[key] = Teams.list[j].id
-		fillCard(card, Teams.list[j])
-	end
+	local name = UI.text({ Parent = f, Text = "", FontFace = UI.F.black, TextSize = 50, Position = UDim2.fromOffset(0, 276), Size = UDim2.fromOffset(w, 56), TextXAlignment = Enum.TextXAlignment.Center })
+	local ovrBox = UI.new("Frame", { Parent = f, Size = UDim2.fromOffset(70, 70), Position = UDim2.fromOffset(w - 90, 18), BackgroundColor3 = Color3.fromRGB(8, 12, 22), BackgroundTransparency = 0.25 })
+	UI.corner(10).Parent = ovrBox
+	UI.stroke(UI.C.gold, 1.5, 0.2).Parent = ovrBox
+	UI.text({ Parent = ovrBox, Text = "OVR", FontFace = UI.F.bold, TextSize = 11, TextColor3 = UI.C.gold, Size = UDim2.new(1, 0, 0, 18), Position = UDim2.fromOffset(0, 6), TextXAlignment = Enum.TextXAlignment.Center })
+	local ovr = UI.text({ Parent = ovrBox, Text = "", FontFace = UI.F.black, TextSize = 32, Size = UDim2.new(1, 0, 0, 40), Position = UDim2.fromOffset(0, 22), TextXAlignment = Enum.TextXAlignment.Center })
+	local offdef = UI.text({ Parent = f, Text = "", FontFace = UI.F.bold, TextSize = 14, TextColor3 = Color3.fromRGB(220, 230, 245), Position = UDim2.fromOffset(0, 336), Size = UDim2.fromOffset(w, 18),
+		TextXAlignment = Enum.TextXAlignment.Center })
+	local qbRow = UI.new("Frame", { Parent = f, BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.5, Size = UDim2.fromOffset(w - 40, 36), Position = UDim2.fromOffset(20, 364) })
+	UI.corner(6).Parent = qbRow
+	local qb = UI.text({ Parent = qbRow, Text = "", FontFace = UI.F.heavy, TextSize = 15, Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center })
+	local all = UI.button({ Parent = f, Text = "ALL TEAMS", TextSize = 15, BackgroundColor3 = Color3.fromRGB(8, 12, 22), BackgroundTransparency = 0.2, Size = UDim2.fromOffset(200, 42),
+		Position = UDim2.fromOffset((w - 200) / 2, 418) }, function()
+		Menu.showGrid(side)
+	end)
+	UI.corner(8).Parent = all
+	UI.stroke(UI.C.cyan, 1.2, 0.3).Parent = all
+	local card = { frame = f, grad = grad, accent = accent, water = water, city = city, name = name, ovr = ovr, offdef = offdef, qb = qb, who = who, whoBg = whoBg, logoHolder = logoHolder }
 	for _, d in { -1, 1 } do
-		local ab = UI.button({ Parent = parent, Text = if d < 0 then "<" else ">", TextSize = 30, BackgroundColor3 = UI.C.panel, Size = UDim2.fromOffset(44, 90),
-			Position = UDim2.fromOffset(if d < 0 then x - 54 else x + w + 10, h / 2 - 45) }, function()
-			shift(d)
+		local ab = UI.button({ Parent = f, Text = if d < 0 then "<" else ">", TextSize = 34, BackgroundTransparency = 1, Size = UDim2.fromOffset(50, 120),
+			Position = UDim2.fromOffset(if d < 0 then 6 else w - 56, 100) }, function()
+			local k = keyFor(side)
+			local i = teamIndex(S[k])
+			local n = #Teams.list
+			local j = (i - 1 + d) % n + 1
+			local otherK = if k == "team" then "opp" else "team"
+			if Teams.list[j].id == S[otherK] then
+				j = (j - 1 + d) % n + 1
+			end
+			setTeam(side, Teams.list[j].id)
 		end)
-		UI.corner(4).Parent = ab
+		ab.ZIndex = 6
 	end
-	fillCard(card, Teams.byId[settings[key]])
-	cards[key] = card
-	return card
+	cards[side] = card
 end
 
 local function buildSelect()
-	selectPage = UI.new("Frame", { Parent = gui, BackgroundColor3 = UI.C.bg, BackgroundTransparency = 0.12, Size = UDim2.fromScale(1, 1), Visible = false })
-	local box = UI.new("Frame", { Parent = selectPage, BackgroundTransparency = 1, Size = UDim2.fromOffset(1280, 720), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5) })
-	fitScale(box)
-	UI.text({ Parent = box, Text = "PLAY NOW", FontFace = UI.F.black, TextSize = 44, Position = UDim2.fromOffset(70, 34), Size = UDim2.fromOffset(500, 50) })
-	UI.text({ Parent = box, Text = "CHOOSE YOUR MATCHUP", FontFace = UI.F.bold, TextSize = 14, TextColor3 = UI.C.gold, Position = UDim2.fromOffset(72, 84), Size = UDim2.fromOffset(500, 20) })
-	local area = UI.new("Frame", { Parent = box, BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 128), Size = UDim2.fromOffset(1280, 470) })
-	makeCard(area, 160, "YOU", "team")
-	makeCard(area, 740, "CPU", "opp")
-	UI.text({ Parent = area, Text = "VS", FontFace = UI.F.black, TextSize = 64, TextColor3 = UI.C.gold, Position = UDim2.fromOffset(560, 190), Size = UDim2.fromOffset(160, 80),
+	selectPage = UI.new("Frame", { Parent = gui, BackgroundColor3 = UI.C.bg, BackgroundTransparency = 0.1, Size = UDim2.fromScale(1, 1), Visible = false })
+	local b = box(selectPage)
+	fitScale(b)
+	streaks(b)
+	UI.text({ Parent = b, Text = "PLAY NOW", FontFace = UI.F.black, TextSize = 44, Position = UDim2.fromOffset(70, 26), Size = UDim2.fromOffset(500, 50) })
+	UI.text({ Parent = b, Text = "PICK YOUR MATCHUP", FontFace = UI.F.bold, TextSize = 14, TextColor3 = UI.C.cyan, Position = UDim2.fromOffset(72, 76), Size = UDim2.fromOffset(500, 20) })
+	local area = UI.new("Frame", { Parent = b, BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 112), Size = UDim2.fromOffset(1280, 480) })
+	makeCard(area, 100, "away")
+	makeCard(area, 760, "home")
+	UI.text({ Parent = area, Text = "VS", FontFace = UI.F.black, TextSize = 70, TextColor3 = UI.C.gold, Position = UDim2.fromOffset(540, 150), Size = UDim2.fromOffset(200, 80),
 		TextXAlignment = Enum.TextXAlignment.Center })
-	local ha = UI.button({ Parent = box, Text = "", BackgroundColor3 = UI.C.panel, Size = UDim2.fromOffset(380, 46), Position = UDim2.fromOffset(160, 612) }, function() end)
-	UI.corner(4).Parent = ha
-	local function haText()
-		ha.Text = if settings.home then "YOU ARE  HOME" else "YOU ARE  AWAY"
+	local swap = UI.button({ Parent = area, Text = "SWITCH SIDES", TextSize = 14, BackgroundColor3 = UI.C.panel2, Size = UDim2.fromOffset(170, 44), Position = UDim2.fromOffset(555, 250) }, function()
+		S.home = not S.home
+		refreshCards()
+	end)
+	UI.corner(8).Parent = swap
+	local cond = UI.text({ Parent = area, Text = "", FontFace = UI.F.bold, TextSize = 12, TextColor3 = UI.C.muted, Position = UDim2.fromOffset(530, 306), Size = UDim2.fromOffset(220, 60),
+		TextXAlignment = Enum.TextXAlignment.Center, TextWrapped = true })
+	local function condText()
+		cond.Text = C.LABELS[S.weather] .. "  /  " .. C.LABELS[S.time] .. "\n" .. C.DIFF[S.diff].label .. "  /  " .. tostring(C.QLEN[S.qlenIdx] // 60) .. " MIN QTRS"
 	end
-	haText()
-	ha.Activated:Connect(function()
-		settings.home = not settings.home
-		haText()
+	condText()
+	Menu.onChange(condText)
+	local setB = UI.button({ Parent = area, Text = "SETTINGS", TextSize = 13, BackgroundColor3 = UI.C.panel2, Size = UDim2.fromOffset(140, 38), Position = UDim2.fromOffset(570, 372) }, function()
+		Menu.showSettings()
 	end)
-	local play = UI.button({ Parent = box, Text = "PLAY", TextSize = 30, TextColor3 = Color3.fromRGB(20, 14, 6), BackgroundColor3 = UI.C.gold,
-		Size = UDim2.fromOffset(380, 60), Position = UDim2.fromOffset(740, 605) }, function()
-		onStart({ team = settings.team, opp = settings.opp, home = settings.home, diff = settings.diff, qlen = C.QLEN[settings.qlenIdx] })
+	UI.corner(8).Parent = setB
+	local play = UI.button({ Parent = b, Text = "KICK OFF", TextSize = 30, TextColor3 = UI.C.ink, BackgroundColor3 = UI.C.gold, Size = UDim2.fromOffset(420, 62), Position = UDim2.fromOffset(430, 618) }, function()
+		onStart({ team = S.team, opp = S.opp, home = S.home, diff = S.diff, qlen = C.QLEN[S.qlenIdx], weather = S.weather, time = S.time })
 	end)
-	UI.corner(4).Parent = play
-	local back = UI.button({ Parent = box, Text = "BACK", TextSize = 16, BackgroundColor3 = UI.C.panel, Size = UDim2.fromOffset(110, 40), Position = UDim2.fromOffset(1110, 40) }, function()
+	UI.corner(10).Parent = play
+	local back = UI.button({ Parent = b, Text = "BACK", TextSize = 16, BackgroundColor3 = UI.C.panel2, Size = UDim2.fromOffset(110, 40), Position = UDim2.fromOffset(1100, 34) }, function()
 		Menu.showMain()
 	end)
-	UI.corner(4).Parent = back
+	UI.corner(8).Parent = back
+	refreshCards()
 end
 
+------------------------------------------------------------------ all teams grid
+local gridTitle: TextLabel
+local gridButtons = {}
+local function buildGrid()
+	gridPage = UI.new("Frame", { Parent = gui, BackgroundColor3 = UI.C.bg, BackgroundTransparency = 0, Size = UDim2.fromScale(1, 1), Visible = false, ZIndex = 4 })
+	local b = box(gridPage)
+	fitScale(b)
+	gridTitle = UI.text({ Parent = b, Text = "PICK A TEAM", FontFace = UI.F.black, TextSize = 34, Position = UDim2.fromOffset(60, 20), Size = UDim2.fromOffset(700, 44) })
+	local close = UI.button({ Parent = b, Text = "CLOSE", TextSize = 15, BackgroundColor3 = UI.C.panel2, Size = UDim2.fromOffset(120, 40), Position = UDim2.fromOffset(1100, 24) }, function()
+		gridPage.Visible = false
+	end)
+	UI.corner(8).Parent = close
+	local sc = UI.new("ScrollingFrame", { Parent = b, BackgroundTransparency = 1, Position = UDim2.fromOffset(40, 80), Size = UDim2.fromOffset(1200, 630),
+		CanvasSize = UDim2.fromOffset(0, 4 * 300 + 20), ScrollBarThickness = 6, ScrollBarImageColor3 = UI.C.cyan })
+	-- AFC left column, NFC right column, 4 divisions each
+	for di, dv in Teams.DIVS do
+		local col = if di <= 4 then 0 else 1
+		local row = (di - 1) % 4
+		local gx, gy = col * 600, row * 300
+		UI.text({ Parent = sc, Text = dv.name, FontFace = UI.F.black, TextSize = 16, TextColor3 = UI.C.cyan, Position = UDim2.fromOffset(gx + 10, gy + 4), Size = UDim2.fromOffset(560, 22) })
+		for ti, t in dv.teams do
+			local bx = gx + 10 + ((ti - 1) % 2) * 285
+			local by = gy + 32 + ((ti - 1) // 2) * 128
+			local bt = UI.button({ Parent = sc, BackgroundColor3 = Color3.new(1, 1, 1), Size = UDim2.fromOffset(275, 118), Position = UDim2.fromOffset(bx, by), ClipsDescendants = true }, function()
+				setTeam(gridSide, t.id)
+				gridPage.Visible = false
+			end)
+			UI.corner(10).Parent = bt
+			UI.grad(UI.shade(UI.hex(t.primary), 0.05), UI.shade(UI.hex(t.primary), -0.6), 115).Parent = bt
+			local st = UI.stroke(Color3.new(1, 1, 1), 1.2, 0.75)
+			st.Parent = bt
+			local lg = Logo.make(bt, t, 2)
+			lg.Size = UDim2.fromOffset(86, 86)
+			lg.Position = UDim2.fromOffset(12, 16)
+			UI.text({ Parent = bt, Text = string.upper(t.city), FontFace = UI.F.bold, TextSize = 13, TextColor3 = Color3.fromRGB(215, 225, 240), Position = UDim2.fromOffset(108, 24), Size = UDim2.fromOffset(160, 18), ZIndex = 5 })
+			UI.text({ Parent = bt, Text = string.upper(t.name), FontFace = UI.F.black, TextSize = 24, Position = UDim2.fromOffset(108, 42), Size = UDim2.fromOffset(165, 30), ZIndex = 5,
+				TextScaled = #t.name > 9 })
+			UI.text({ Parent = bt, Text = "OVR " .. t.ovr, FontFace = UI.F.black, TextSize = 15, TextColor3 = UI.C.gold, Position = UDim2.fromOffset(108, 78), Size = UDim2.fromOffset(100, 20), ZIndex = 5 })
+			gridButtons[t.id] = { btn = bt, stroke = st }
+		end
+	end
+end
+
+function Menu.showGrid(side: string)
+	gridSide = side
+	gridTitle.Text = "PICK THE " .. string.upper(side) .. " TEAM"
+	local cur = S[keyFor(side)]
+	local opp = S[if keyFor(side) == "team" then "opp" else "team"]
+	for id, g in gridButtons do
+		g.stroke.Color = if id == cur then UI.C.gold elseif id == opp then UI.C.cyan else Color3.new(1, 1, 1)
+		g.stroke.Transparency = if id == cur or id == opp then 0 else 0.75
+		g.stroke.Thickness = if id == cur or id == opp then 3 else 1.2
+	end
+	gridPage.Visible = true
+end
+
+------------------------------------------------------------------ loading
 local function buildLoading()
 	loadPage = UI.new("Frame", { Parent = gui, BackgroundColor3 = UI.C.bg, Size = UDim2.fromScale(1, 1), Visible = false, ZIndex = 20 })
-	local box = UI.new("Frame", { Parent = loadPage, BackgroundTransparency = 1, Size = UDim2.fromOffset(1280, 720), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5) })
-	fitScale(box)
-	logo(box, UDim2.fromOffset(440, 210), 110)
-	local track = UI.new("Frame", { Parent = box, BackgroundColor3 = UI.C.panel2, Size = UDim2.fromOffset(500, 8), Position = UDim2.fromOffset(390, 430) })
-	loadBar = UI.new("Frame", { Parent = track, BackgroundColor3 = UI.C.gold, Size = UDim2.fromScale(0, 1) })
-	UI.text({ Parent = box, Text = "SUITING UP", FontFace = UI.F.black, TextSize = 16, Position = UDim2.fromOffset(390, 400), Size = UDim2.fromOffset(500, 22) })
-	loadTip = UI.text({ Parent = box, Text = TIPS[1], FontFace = UI.F.bold, TextSize = 13, TextColor3 = UI.C.muted, Position = UDim2.fromOffset(290, 470), Size = UDim2.fromOffset(700, 20),
+	local b = box(loadPage)
+	fitScale(b)
+	streaks(b)
+	logoText(b, UDim2.fromOffset(70, 60), 70)
+	loadLogos = UI.new("Frame", { Parent = b, BackgroundTransparency = 1, Size = UDim2.fromOffset(700, 220), Position = UDim2.fromOffset(290, 200) })
+	local track = UI.new("Frame", { Parent = b, BackgroundColor3 = UI.C.panel2, Size = UDim2.fromOffset(560, 6), Position = UDim2.fromOffset(360, 520) })
+	UI.corner(3).Parent = track
+	loadBar = UI.new("Frame", { Parent = track, BackgroundColor3 = UI.C.cyan, Size = UDim2.fromScale(0, 1) })
+	UI.corner(3).Parent = loadBar
+	UI.grad(UI.C.cyan, UI.C.gold, 0).Parent = loadBar
+	loadBar.BackgroundColor3 = Color3.new(1, 1, 1)
+	UI.text({ Parent = b, Text = "SUITING UP BOTH TEAMS", FontFace = UI.F.black, TextSize = 15, Position = UDim2.fromOffset(360, 490), Size = UDim2.fromOffset(560, 22) })
+	loadTip = UI.text({ Parent = b, Text = TIPS[1], FontFace = UI.F.bold, TextSize = 13, TextColor3 = UI.C.muted, Position = UDim2.fromOffset(190, 560), Size = UDim2.fromOffset(900, 20),
 		TextXAlignment = Enum.TextXAlignment.Center })
 end
 
+local function fillLoadLogos()
+	loadLogos:ClearAllChildren()
+	local awayId = if S.home then S.opp else S.team
+	local homeId = if S.home then S.team else S.opp
+	for i, id in { awayId, homeId } do
+		local t = Teams.byId[id]
+		local lg = Logo.make(loadLogos, t, 2)
+		lg.Size = UDim2.fromOffset(170, 170)
+		lg.Position = UDim2.fromOffset(if i == 1 then 40 else 490, 0)
+		UI.text({ Parent = loadLogos, Text = string.upper(t.name), FontFace = UI.F.black, TextSize = 22, Position = UDim2.fromOffset(if i == 1 then 0 else 450, 178), Size = UDim2.fromOffset(250, 30),
+			TextXAlignment = Enum.TextXAlignment.Center })
+	end
+	UI.text({ Parent = loadLogos, Text = "AT", FontFace = UI.F.black, TextSize = 40, TextColor3 = UI.C.gold, Position = UDim2.fromOffset(250, 60), Size = UDim2.fromOffset(200, 50),
+		TextXAlignment = Enum.TextXAlignment.Center })
+end
+
+------------------------------------------------------------------ api
 function Menu.init(start: (opts: any) -> ())
 	onStart = start
 	local pg = Players.LocalPlayer:WaitForChild("PlayerGui")
 	gui = UI.new("ScreenGui", { Name = "RFLMenu", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 10, Parent = pg })
 	buildMain()
+	buildSettings()
 	buildSelect()
+	buildGrid()
 	buildLoading()
 end
 
@@ -4959,19 +5814,28 @@ function Menu.showMain()
 	mainPage.Visible = true
 	selectPage.Visible = false
 	loadPage.Visible = false
+	gridPage.Visible = false
 end
 
 function Menu.showSelect()
 	mainPage.Visible = false
 	selectPage.Visible = true
+	refreshCards()
+end
+
+function Menu.showSettings()
+	setPage.Visible = true
 end
 
 function Menu.loading(p: number)
 	gui.Enabled = true
 	mainPage.Visible = false
 	selectPage.Visible = false
+	gridPage.Visible = false
+	setPage.Visible = false
 	if not loadPage.Visible then
 		loadTip.Text = TIPS[math.random(1, #TIPS)]
+		fillLoadLogos()
 	end
 	loadPage.Visible = true
 	UI.tween(loadBar, 0.3, { Size = UDim2.fromScale(math.clamp(p, 0, 1), 1) })
@@ -4985,11 +5849,16 @@ function Menu.isOpen(): boolean
 	return gui.Enabled and (mainPage.Visible or selectPage.Visible)
 end
 
+function Menu.setValue(key: string, v: any)
+	S[key] = v
+	changed()
+end
+
 return Menu
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="19">
+        <Item class="ModuleScript" referent="22">
           <Properties>
             <string name="Name">PlayCall</string>
             <string name="Source"><![CDATA[-- play call screen with drawn play art
@@ -5240,7 +6109,223 @@ return PlayCall
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="20">
+        <Item class="ModuleScript" referent="23">
+          <Properties>
+            <string name="Name">Show</string>
+            <string name="Source"><![CDATA[-- presentation: matchup intro, coin toss screen, situation strip ("YOU ARE RECEIVING")
+local RunService = game:GetService("RunService")
+local RS = game:GetService("ReplicatedStorage")
+local RFL = RS:WaitForChild("RFL")
+local C = require(RFL:WaitForChild("Const"))
+local Teams = require(RFL:WaitForChild("Teams"))
+local Logo = require(RFL:WaitForChild("Logo"))
+local UI = require(script.Parent:WaitForChild("UI"))
+
+local Show = {}
+local A: any
+local root: Frame
+local intro: Frame
+local introKey = ""
+local coinF: Frame
+local coinUI: any = {}
+local strip: Frame
+local stripText: TextLabel
+local stripDot: Frame
+local lastInfo = ""
+
+local function scaleTo(o: Instance, base: Vector2)
+	local s = UI.new("UIScale", { Parent = o })
+	local cam = workspace.CurrentCamera
+	local function upd()
+		local v = cam.ViewportSize
+		s.Scale = math.clamp(math.min(v.X / base.X, v.Y / base.Y), 0.5, 1.3)
+	end
+	upd()
+	cam:GetPropertyChangedSignal("ViewportSize"):Connect(upd)
+end
+
+------------------------------------------------------------------ intro
+local function buildIntro()
+	intro = UI.new("Frame", { Parent = root, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Visible = false })
+	local shade = UI.new("Frame", { Parent = intro, BackgroundColor3 = UI.C.bg, Size = UDim2.fromScale(1, 1) })
+	UI.grad(UI.C.bg, UI.C.bg, 90, 0.9, 0.1).Parent = shade
+end
+
+local function showIntro(st)
+	local key = st.home .. st.away .. tostring(st.id)
+	intro.Visible = true
+	if key == introKey then
+		return
+	end
+	introKey = key
+	for _, c in intro:GetChildren() do
+		if c.Name == "Card" then
+			c:Destroy()
+		end
+	end
+	local card = UI.new("Frame", { Name = "Card", Parent = intro, BackgroundTransparency = 1, Size = UDim2.fromOffset(1100, 360), AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -40) })
+	scaleTo(card, Vector2.new(1200, 700))
+	for i, side in { "away", "home" } do
+		local t = Teams.byId[st[side]]
+		local left = i == 1
+		local plate = UI.new("Frame", { Parent = card, Size = UDim2.fromOffset(470, 150), Position = UDim2.fromOffset(if left then -500 else 1130, 150), BackgroundColor3 = Color3.new(1, 1, 1),
+			ClipsDescendants = true })
+		UI.corner(14).Parent = plate
+		UI.grad(UI.shade(UI.hex(t.primary), 0.1), UI.shade(UI.hex(t.primary), -0.6), if left then 0 else 180).Parent = plate
+		UI.stroke(UI.hex(t.secondary), 2, 0.2).Parent = plate
+		local lg = Logo.make(plate, t, 2)
+		lg.Size = UDim2.fromOffset(124, 124)
+		lg.Position = UDim2.fromOffset(if left then 14 else 332, 13)
+		UI.text({ Parent = plate, Text = string.upper(t.city), FontFace = UI.F.bold, TextSize = 16, TextColor3 = Color3.fromRGB(220, 230, 245), Position = UDim2.fromOffset(if left then 152 else 20, 32),
+			Size = UDim2.fromOffset(300, 20), ZIndex = 4, TextXAlignment = if left then Enum.TextXAlignment.Left else Enum.TextXAlignment.Right })
+		UI.text({ Parent = plate, Text = string.upper(t.name), FontFace = UI.F.black, TextSize = 44, Position = UDim2.fromOffset(if left then 150 else 20, 52), Size = UDim2.fromOffset(300, 50),
+			ZIndex = 4, TextScaled = #t.name > 10, TextXAlignment = if left then Enum.TextXAlignment.Left else Enum.TextXAlignment.Right })
+		UI.text({ Parent = plate, Text = "OVR " .. t.ovr .. "     QB " .. string.upper(t.roster.QB.last), FontFace = UI.F.bold, TextSize = 14, TextColor3 = UI.C.gold,
+			Position = UDim2.fromOffset(if left then 152 else 20, 106), Size = UDim2.fromOffset(300, 18), ZIndex = 4, TextXAlignment = if left then Enum.TextXAlignment.Left else Enum.TextXAlignment.Right })
+		UI.tween(plate, 0.7, { Position = UDim2.fromOffset(if left then 40 else 590, 150) }, Enum.EasingStyle.Back)
+	end
+	local at = UI.text({ Parent = card, Text = "AT", FontFace = UI.F.black, TextSize = 50, TextColor3 = UI.C.gold, Position = UDim2.fromOffset(500, 190), Size = UDim2.fromOffset(100, 60),
+		TextXAlignment = Enum.TextXAlignment.Center, TextTransparency = 1 })
+	UI.tween(at, 0.6, { TextTransparency = 0 })
+	local live = UI.text({ Parent = card, Text = "LIVE FROM " .. string.upper(Teams.byId[st.home].city), FontFace = UI.F.black, TextSize = 30, Position = UDim2.fromOffset(0, 60),
+		Size = UDim2.fromOffset(1100, 40), TextXAlignment = Enum.TextXAlignment.Center, TextTransparency = 1 })
+	UI.tween(live, 0.8, { TextTransparency = 0 })
+	UI.text({ Parent = card, Text = C.LABELS[st.weather or "clear"] .. "   /   " .. C.LABELS[st.time or "night"] .. "   /   RFL 27", FontFace = UI.F.bold, TextSize = 14, TextColor3 = UI.C.cyan,
+		Position = UDim2.fromOffset(0, 102), Size = UDim2.fromOffset(1100, 20), TextXAlignment = Enum.TextXAlignment.Center })
+end
+
+------------------------------------------------------------------ coin toss
+local function buildCoin()
+	coinF = UI.new("Frame", { Parent = root, BackgroundTransparency = 1, Size = UDim2.fromOffset(620, 300), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -110),
+		Visible = false })
+	scaleTo(coinF, Vector2.new(1000, 640))
+	local p = UI.new("Frame", { Parent = coinF, Size = UDim2.fromScale(1, 1) })
+	UI.glass(p, 0.08)
+	UI.edge(p, UI.C.cyan, UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 3))
+	UI.text({ Parent = p, Text = "COIN TOSS", FontFace = UI.F.black, TextSize = 30, Position = UDim2.fromOffset(0, 16), Size = UDim2.new(1, 0, 0, 36), TextXAlignment = Enum.TextXAlignment.Center })
+	coinUI.msg = UI.text({ Parent = p, Text = "", FontFace = UI.F.bold, TextSize = 15, TextColor3 = UI.C.cyan, Position = UDim2.fromOffset(20, 54), Size = UDim2.new(1, -40, 0, 22),
+		TextXAlignment = Enum.TextXAlignment.Center })
+	-- the coin
+	local coin = UI.new("Frame", { Parent = p, BackgroundColor3 = Color3.fromRGB(240, 190, 50), Size = UDim2.fromOffset(96, 96), Position = UDim2.new(0.5, 0, 0, 132), AnchorPoint = Vector2.new(0.5, 0.5) })
+	UI.new("UICorner", { CornerRadius = UDim.new(0.5, 0), Parent = coin })
+	UI.stroke(Color3.fromRGB(170, 120, 20), 5, 0).Parent = coin
+	UI.grad(Color3.fromRGB(255, 240, 170), Color3.fromRGB(200, 140, 30), 45).Parent = coin
+	coinUI.face = UI.text({ Parent = coin, Text = "H", FontFace = UI.F.black, TextSize = 50, TextColor3 = Color3.fromRGB(120, 80, 10), Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center })
+	coinUI.coin = coin
+	local function btn(text: string, x: number, fn: () -> ())
+		local b = UI.button({ Parent = p, Text = text, TextSize = 22, BackgroundColor3 = UI.C.gold, TextColor3 = UI.C.ink, Size = UDim2.fromOffset(240, 58), Position = UDim2.fromOffset(x, 212) }, fn)
+		UI.corner(10).Parent = b
+		return b
+	end
+	coinUI.heads = btn("HEADS", 60, function()
+		A.send("coincall", "heads")
+	end)
+	coinUI.tails = btn("TAILS", 320, function()
+		A.send("coincall", "tails")
+	end)
+	coinUI.recv = btn("RECEIVE", 60, function()
+		A.send("coinchoice", "receive")
+	end)
+	coinUI.kick = btn("KICK OFF", 320, function()
+		A.send("coinchoice", "kick")
+	end)
+	coinUI.kick.BackgroundColor3 = UI.C.panel2
+	coinUI.kick.TextColor3 = UI.C.white
+	RunService.RenderStepped:Connect(function()
+		if coinF.Visible and coinUI.spinning then
+			local t = os.clock() * 9
+			local w = math.abs(math.cos(t))
+			coin.Size = UDim2.fromOffset(96 * math.max(0.06, w), 96)
+			coinUI.face.Text = if math.cos(t) > 0 then "H" else "T"
+		end
+	end)
+end
+
+local function showCoin(st)
+	local co = st.coin
+	coinF.Visible = co ~= nil
+	if not co then
+		return
+	end
+	local mine = st.user
+	local winTeam = co.winner and Teams.byId[st[co.winner]]
+	coinUI.heads.Visible = co.stage == "call"
+	coinUI.tails.Visible = co.stage == "call"
+	coinUI.recv.Visible = co.stage == "choose"
+	coinUI.kick.Visible = co.stage == "choose"
+	coinUI.spinning = co.stage == "flip"
+	if co.stage ~= "flip" then
+		coinUI.coin.Size = UDim2.fromOffset(96, 96)
+	end
+	if co.stage == "call" then
+		coinUI.msg.Text = "YOU CALL IT  -  HEADS OR TAILS?"
+		coinUI.face.Text = "H"
+	elseif co.stage == "flip" then
+		coinUI.msg.Text = "YOU CALLED " .. string.upper(co.call or "") .. "..."
+	else
+		coinUI.face.Text = if co.result == "heads" then "H" else "T"
+		if co.stage == "choose" then
+			coinUI.msg.Text = "IT'S " .. string.upper(co.result or "") .. "!  YOU WIN THE TOSS. RECEIVE OR KICK?"
+		elseif co.stage == "result" then
+			if co.winner == mine then
+				coinUI.msg.Text = "YOU CHOSE TO " .. (if co.choice == "kick" then "KICK OFF" else "RECEIVE")
+			else
+				coinUI.msg.Text = "IT'S " .. string.upper(co.result or "") .. ".  " .. string.upper(winTeam and winTeam.name or "") .. " WIN THE TOSS AND WILL RECEIVE"
+			end
+		end
+	end
+end
+
+------------------------------------------------------------------ situation strip
+local function buildStrip()
+	strip = UI.new("Frame", { Parent = root, BackgroundColor3 = UI.C.panel, BackgroundTransparency = 0.1, Size = UDim2.fromOffset(460, 34), AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 14), Visible = false })
+	UI.corner(17).Parent = strip
+	UI.stroke(UI.C.cyan, 1.2, 0.35).Parent = strip
+	scaleTo(strip, Vector2.new(1000, 600))
+	stripDot = UI.new("Frame", { Parent = strip, BackgroundColor3 = UI.C.gold, Size = UDim2.fromOffset(10, 10), Position = UDim2.fromOffset(16, 12) })
+	UI.new("UICorner", { CornerRadius = UDim.new(0.5, 0), Parent = stripDot })
+	stripText = UI.text({ Parent = strip, Text = "", FontFace = UI.F.black, TextSize = 15, Position = UDim2.fromOffset(34, 0), Size = UDim2.new(1, -46, 1, 0) })
+end
+
+local function showStrip(st)
+	local txt = st.info or ""
+	local on = txt ~= "" and st.phase ~= "halftime" and st.phase ~= "final" and st.phase ~= "intro"
+	strip.Visible = on
+	if txt ~= lastInfo then
+		lastInfo = txt
+		stripText.Text = txt
+		strip.Size = UDim2.fromOffset(math.clamp(#txt * 10.5 + 60, 260, 760), 34)
+		stripDot.BackgroundColor3 = if string.find(txt, "DEFENSE") or string.find(txt, "BLOCK") then UI.C.red else UI.C.gold
+		strip.BackgroundTransparency = 0.6
+		UI.tween(strip, 0.5, { BackgroundTransparency = 0.1 })
+	end
+end
+
+function Show.init(parent: Frame, actions)
+	A = actions
+	root = parent
+	buildIntro()
+	buildCoin()
+	buildStrip()
+end
+
+function Show.update(st)
+	if st.phase == "intro" then
+		showIntro(st)
+	else
+		intro.Visible = false
+	end
+	showCoin(if st.phase == "coin" then st else { coin = nil })
+	showStrip(st)
+end
+
+return Show
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="24">
           <Properties>
             <string name="Name">UI</string>
             <string name="Source"><![CDATA[-- shared UI helpers + RFL 27 look
@@ -5248,16 +6333,19 @@ local TweenService = game:GetService("TweenService")
 
 local UI = {}
 
+-- v0.2 look: midnight navy glass + electric cyan + volt
 UI.C = {
-	bg = Color3.fromRGB(8, 10, 16),
-	panel = Color3.fromRGB(16, 20, 30),
-	panel2 = Color3.fromRGB(24, 30, 44),
-	line = Color3.fromRGB(46, 56, 78),
-	gold = Color3.fromRGB(245, 184, 0),
-	red = Color3.fromRGB(226, 38, 52),
-	white = Color3.fromRGB(245, 247, 250),
-	muted = Color3.fromRGB(140, 150, 170),
-	green = Color3.fromRGB(46, 204, 113),
+	bg = Color3.fromRGB(5, 8, 16),
+	panel = Color3.fromRGB(12, 18, 32),
+	panel2 = Color3.fromRGB(22, 32, 54),
+	line = Color3.fromRGB(44, 64, 104),
+	gold = Color3.fromRGB(200, 255, 61), -- volt (main accent)
+	red = Color3.fromRGB(46, 160, 255), -- electric blue (second accent)
+	cyan = Color3.fromRGB(64, 214, 255),
+	white = Color3.fromRGB(240, 246, 255),
+	muted = Color3.fromRGB(128, 146, 180),
+	green = Color3.fromRGB(46, 230, 140),
+	ink = Color3.fromRGB(6, 10, 18),
 }
 
 local GOTHAM = "rbxasset://fonts/families/GothamSSm.json"
@@ -5382,6 +6470,22 @@ function UI.slash(parent: Instance, color: Color3, pos: UDim2, size: UDim2, rot:
 	return UI.new("Frame", { Parent = parent, BackgroundColor3 = color, Position = pos, Size = size, Rotation = rot or 18, AnchorPoint = Vector2.new(0.5, 0.5) })
 end
 
+-- frosted glass panel look
+function UI.glass(f: GuiObject, tr: number?)
+	f.BackgroundColor3 = UI.C.panel
+	f.BackgroundTransparency = tr or 0.18
+	UI.grad(Color3.fromRGB(255, 255, 255), Color3.fromRGB(170, 190, 230), 90, 0, 0.1).Parent = f
+	UI.stroke(UI.C.line, 1.2, 0.25).Parent = f
+	UI.corner(10).Parent = f
+end
+
+-- glowing accent edge line
+function UI.edge(parent: Instance, color: Color3, pos: UDim2, size: UDim2)
+	local e = UI.new("Frame", { Parent = parent, BackgroundColor3 = color, Position = pos, Size = size })
+	UI.grad(Color3.new(1, 1, 1), Color3.new(1, 1, 1), 0, 1, 0).Parent = e
+	return e
+end
+
 function UI.isTouch(): boolean
 	local UIS = game:GetService("UserInputService")
 	return UIS.TouchEnabled and not UIS.KeyboardEnabled
@@ -5394,13 +6498,13 @@ return UI
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="21">
+  <Item class="Workspace" referent="25">
     <Properties>
       <string name="Name">Workspace</string>
       <float name="Gravity">196.2</float>
       <bool name="NeedsPivotMigration">false</bool>
     </Properties>
-    <Item class="Part" referent="22">
+    <Item class="Part" referent="26">
       <Properties>
         <string name="Name">Baseplate</string>
         <bool name="Anchored">true</bool>
