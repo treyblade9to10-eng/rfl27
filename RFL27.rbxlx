@@ -25,7 +25,7 @@
           <string name="Source"><![CDATA[-- RFL 27 shared constants + field math
 local C = {}
 
-C.VERSION = "0.3.2"
+C.VERSION = "0.3.3"
 C.YD = 3 -- studs per yard (bigger field than v0.1)
 C.GOAL = 50 * C.YD -- |z| of each goal line
 C.BACK = 60 * C.YD -- |z| of each end line
@@ -1239,20 +1239,20 @@ local function turf()
 	-- sideline + end line border
 	local white = Color3.fromRGB(245, 245, 245)
 	for _, sx in { -1, 1 } do
-		deco({ Size = Vector3.new(1.6, 0.1, BACK * 2 + 1.6), Position = Vector3.new(sx * (HW + 0.8), 0.05, 0), Color = white })
-		deco({ Size = Vector3.new(HW * 2 + 3.2, 0.1, 1.6), Position = Vector3.new(0, 0.05, sx * (BACK + 0.8)), Color = white })
+		deco({ Name = "Sideline", Size = Vector3.new(3, 0.24, BACK * 2 + 3), Position = Vector3.new(sx * (HW + 1.5), 0.12, 0), Color = white })
+		deco({ Name = "EndLine", Size = Vector3.new(HW * 2 + 6, 0.24, 3), Position = Vector3.new(0, 0.12, sx * (BACK + 1.5)), Color = white })
 	end
 	-- yard lines every 5, hash ticks every yard
 	for y = 0, 100, 5 do
 		local z = -GOAL + y * YD
-		local w = if y == 0 or y == 100 then 0.9 else 0.32
-		deco({ Name = "YardLine", Size = Vector3.new(HW * 2, 0.1, w), Position = Vector3.new(0, 0.05, z), Color = white })
+		local w = if y == 0 or y == 100 then 1.6 else (if y % 10 == 0 then 0.9 else 0.7)
+		deco({ Name = "YardLine", Size = Vector3.new(HW * 2, 0.24, w), Position = Vector3.new(0, 0.12, z), Color = white })
 	end
 	for y = 1, 99 do
 		if y % 5 ~= 0 then
 			local z = -GOAL + y * YD
 			for _, x in { -HW + 1, HW - 1, -3.1 * YD, 3.1 * YD } do
-				deco({ Size = Vector3.new(1.6, 0.1, 0.22), Position = Vector3.new(x, 0.05, z), Color = white })
+				deco({ Name = "Hash", Size = Vector3.new(2.4, 0.22, 0.5), Position = Vector3.new(x, 0.11, z), Color = white })
 			end
 		end
 	end
@@ -1261,9 +1261,9 @@ local function turf()
 		local n = if y <= 50 then y else 100 - y
 		local z = -GOAL + y * YD
 		for _, sx in { -1, 1 } do
-			local p = deco({ Size = Vector3.new(14, 0.05, 7), Position = Vector3.new(sx * (HW - 9 * YD), 0.13, z), Transparency = 1 })
+			local p = deco({ Size = Vector3.new(14, 0.05, 7), Position = Vector3.new(sx * (HW - 9 * YD), 0.27, z), Transparency = 1 })
 			p.CFrame = CFrame.new(p.Position) * CFrame.Angles(0, if sx < 0 then -math.pi / 2 else math.pi / 2, 0)
-			p.Size = Vector3.new(7, 0.05, 14)
+			p.Size = Vector3.new(10, 0.05, 20)
 			local g = sgui(p, Enum.NormalId.Top, 20)
 			text(g, tostring(n), Font.new("rbxasset://fonts/families/Oswald.json", Enum.FontWeight.Bold), white)
 		end
@@ -1273,7 +1273,7 @@ local function turf()
 		local sgn = if side == "home" then -1 else 1
 		local ez = block({ Name = "EndZone", Size = Vector3.new(HW * 2, 1, 10 * YD - 0.9), Position = Vector3.new(0, -0.5, sgn * (GOAL + 5 * YD)),
 			Color = Color3.fromRGB(30, 60, 120), Material = Enum.Material.SmoothPlastic })
-		local tp = deco({ Size = Vector3.new(HW * 2 - 15 * YD, 0.05, 10 * YD - 8), Position = Vector3.new(0, 0.13, sgn * (GOAL + 5 * YD)), Transparency = 1 })
+		local tp = deco({ Size = Vector3.new(HW * 2 - 15 * YD, 0.05, 10 * YD - 8), Position = Vector3.new(0, 0.27, sgn * (GOAL + 5 * YD)), Transparency = 1 })
 		tp.CFrame = CFrame.new(tp.Position) * CFrame.Angles(0, if sgn < 0 then math.pi else 0, 0)
 		local g = sgui(tp, Enum.NormalId.Top, 12)
 		local lbl = text(g, "HOME", HEAVY, white)
@@ -1281,13 +1281,13 @@ local function turf()
 		endzones[side] = { part = ez, label = lbl }
 	end
 	-- midfield logo (filled in by Field.paint)
-	local mp = deco({ Size = Vector3.new(17 * YD, 0.05, 17 * YD), Position = Vector3.new(0, 0.14, 0), Transparency = 1 })
+	local mp = deco({ Size = Vector3.new(17 * YD, 0.05, 17 * YD), Position = Vector3.new(0, 0.28, 0), Transparency = 1 })
 	midGui = sgui(mp, Enum.NormalId.Top, 10)
 	-- end zone logos
 	for _, side in { "home", "away" } do
 		local sgn = if side == "home" then -1 else 1
 		for _, sx in { -1, 1 } do
-			local lp = deco({ Size = Vector3.new(8 * YD, 0.05, 8 * YD), Position = Vector3.new(sx * (HW - 6.5 * YD), 0.15, sgn * (GOAL + 5 * YD)), Transparency = 1 })
+			local lp = deco({ Size = Vector3.new(8 * YD, 0.05, 8 * YD), Position = Vector3.new(sx * (HW - 6.5 * YD), 0.29, sgn * (GOAL + 5 * YD)), Transparency = 1 })
 			lp.CFrame = CFrame.new(lp.Position) * CFrame.Angles(0, if sgn < 0 then math.pi else 0, 0)
 			endzones[side].logos = endzones[side].logos or {}
 			table.insert(endzones[side].logos, sgui(lp, Enum.NormalId.Top, 8))
@@ -1465,15 +1465,15 @@ function Field.build()
 		end
 	end
 	-- broadcast lines: blue line of scrimmage + yellow first down line
-	losLine = deco({ Name = "LOS", Size = Vector3.new(HW * 2, 0.08, 0.55), Position = Vector3.new(0, -5, 0),
+	losLine = deco({ Name = "LOS", Size = Vector3.new(HW * 2, 0.1, 0.9), Position = Vector3.new(0, -5, 0),
 		Color = Color3.fromRGB(40, 120, 255), Material = Enum.Material.Neon, Transparency = 0.15 })
-	ltgLine = deco({ Name = "FirstDown", Size = Vector3.new(HW * 2, 0.08, 0.55), Position = Vector3.new(0, -5, 0),
+	ltgLine = deco({ Name = "FirstDown", Size = Vector3.new(HW * 2, 0.1, 0.9), Position = Vector3.new(0, -5, 0),
 		Color = Color3.fromRGB(255, 214, 10), Material = Enum.Material.Neon, Transparency = 0.1 })
 end
 
 function Field.setLines(los: number?, ltg: number?)
-	losLine.Position = if los then Vector3.new(0, 0.2, los) else Vector3.new(0, -5, 0)
-	ltgLine.Position = if ltg then Vector3.new(0, 0.21, ltg) else Vector3.new(0, -5, 0)
+	losLine.Position = if los then Vector3.new(0, 0.34, los) else Vector3.new(0, -5, 0)
+	ltgLine.Position = if ltg then Vector3.new(0, 0.35, ltg) else Vector3.new(0, -5, 0)
 end
 
 -- paint end zones, midfield and crowd for this matchup
@@ -2059,32 +2059,34 @@ local function lineUpScrimmage()
 	end
 	for slot, a in OT.off do
 		local al = fm[slot]
-		activate(a, C.toWorld(los, dir, al[1], al[2]), fwd)
+		try("lineup off " .. slot, activate, a, C.toWorld(los, dir, al[1], al[2]), fwd)
 	end
 	for slot, a in DT.def do
-		local x, y = Plays.defAlign(slot, dplay.a[slot], fm)
-		activate(a, C.toWorld(los, dir, x, y), -fwd)
+		try("lineup def " .. slot, function()
+			local x, y = Plays.defAlign(slot, dplay.a[slot], fm)
+			activate(a, C.toWorld(los, dir, x, y), -fwd)
+		end)
 	end
 	for _, side in { "home", "away" } do
 		for _, a in S.T[side].all do
 			if not a.active then
-				bench(a)
+				try("bench", bench, a)
 			end
 		end
 	end
 	ballAt(C.toWorld(los, dir, 0, 0) - Vector3.new(0, C.RIG_Y - 0.35, 0))
 	Field.setLines(los, S.ltgZ)
 	for _, a in OT.off do
-		Rigs.stance(a, true)
+		try("stance", Rigs.stance, a, true)
 	end
 	for _, a in DT.def do
-		Rigs.stance(a, true)
+		try("stance", Rigs.stance, a, true)
 	end
 	-- who the user controls before the snap
 	if S.userSide == off then
-		setControl(OT.off.QB)
+		try("control", setControl, OT.off.QB)
 	else
-		setControl(DT.def[S.userDefSlot] or DT.def.LB1)
+		try("control", setControl, DT.def[S.userDefSlot] or DT.def.LB1)
 	end
 end
 
@@ -2092,7 +2094,7 @@ local function startPresnap()
 	S.phase = "presnap"
 	S.playClock = 25
 	S.kick = nil
-	lineUpScrimmage()
+	try("lineup", lineUpScrimmage)
 	if S.poss ~= S.userSide then
 		later(1.4 + rng:NextNumber() * 1.4, function()
 			if S.phase == "presnap" then
@@ -2149,8 +2151,8 @@ nextPlayCall = function()
 	-- line everybody up during the call so the camera has something to look at
 	local pc, pd = S.call.off, S.call.def
 	S.call.off = pc or Plays.byKey.curlflat
-	S.call.def = pd or Plays.byKey.c3
-	lineUpScrimmage()
+	S.call.def = pd or Plays.DEFENSE[1]
+	try("lineup", lineUpScrimmage)
 	S.call.off, S.call.def = pc, pd
 	push()
 end
@@ -3646,10 +3648,55 @@ local function liveTick(dt: number)
 end
 
 local pushAcc = 0
+local wdPhase, wdT = "", 0
+local function watchdog(dt: number)
+	if S.paused then
+		return
+	end
+	local key = S.phase .. tostring(S.needCall)
+	if key ~= wdPhase then
+		wdPhase, wdT = key, 0
+		return
+	end
+	wdT += dt
+	local ph = S.phase
+	if ph == "result" and wdT > 7 then
+		report("watchdog", "stuck after the play, moving on")
+		wdT = 0
+		try("unstick result", nextPlayCall)
+	elseif ph == "playcall" and not S.needCall and wdT > 5 then
+		wdT = 0
+		try("unstick calls", callsReady)
+	elseif ph == "playcall" and S.needCall and wdT > 40 then
+		-- nobody picked: coach picks for you
+		wdT = 0
+		if S.needCall == "off" then
+			S.call.off = cpuOffCall()
+		else
+			S.call.def = cpuDefCall()
+		end
+		S.needCall = nil
+		try("auto call", callsReady)
+	elseif ph == "kicksetup" and wdT > 6 then
+		wdT = 0
+		try("unstick kick", function()
+			local pw, ac = kickParamsCPU(S.kick.kind, S.kick.kicker)
+			doKick(pw, ac)
+		end)
+	elseif ph == "live" and wdT > 45 then
+		wdT = 0
+		report("watchdog", "play ran too long, whistle")
+		try("unstick live", function()
+			endPlay("tackle", ball.Position.Z, { who = S.live and S.live.carrier })
+		end)
+	end
+end
+
 local function tick(dt: number)
 	if not S then
 		return
 	end
+	try("watchdog", watchdog, dt)
 	if S.phase == "loading" then
 		return
 	end
@@ -4057,7 +4104,8 @@ local function onAction(plr: Player, act: string, a1: any, a2: any)
 	elseif act == "sprint" then
 		local c = S.ctrl
 		if c and S.phase == "live" then
-			c.hum.WalkSpeed = c.ws * (if a1 then 1.1 else 1)
+			c.sprint = a1 == true
+			c.hum.WalkSpeed = c.ws * (if a1 then 1.3 else 1)
 		end
 	elseif act == "switch" then
 		local list = onField(S.userSide)
@@ -4719,6 +4767,12 @@ function actions.kickTap()
 		send("kick", 0.85, 0)
 	end
 end
+function actions.pickPlay(i: number)
+	PlayCall.pick(i)
+end
+function actions.playTab(d: number)
+	PlayCall.tab(d)
+end
 function actions.pause(on: boolean)
 	send("pause", on)
 end
@@ -4926,7 +4980,7 @@ local function checkField()
 			slab(Vector3.new(HW * 2, 1, 10 * YD), Vector3.new(0, -0.5, sg * (GOAL + 5 * YD)), Color3.fromRGB(30, 60, 120), Enum.Material.Grass)
 		end
 		for y = 0, 100, 5 do
-			slab(Vector3.new(HW * 2, 0.1, if y % 50 == 0 then 0.9 else 0.32), Vector3.new(0, 0.05, -GOAL + y * YD), Color3.new(1, 1, 1))
+			slab(Vector3.new(HW * 2, 0.24, if y % 50 == 0 then 1.6 else 0.8), Vector3.new(0, 0.12, -GOAL + y * YD), Color3.new(1, 1, 1))
 		end
 		f.Parent = workspace
 	end)
@@ -6275,7 +6329,9 @@ function Input.init(actions)
 	local throwKeys = { { K.One, K.ButtonX }, { K.Two, K.ButtonY }, { K.Three, K.ButtonB }, { K.Four, K.ButtonR1 }, { K.Five, K.ButtonL1 } }
 	for i, keys in throwKeys do
 		bind("RFLThrow" .. i, function()
-			if st.phase == "live" and st.role == "qb" then
+			if st.phase == "playcall" then
+				A.pickPlay(i)
+			elseif st.phase == "live" and st.role == "qb" then
 				A.throw(i)
 			elseif st.role == "carrier" then
 				if i == 5 then
@@ -6296,11 +6352,26 @@ function Input.init(actions)
 		end
 	end, K.R)
 	bind("RFLJukeL", function()
-		A.juke(-1)
+		if st.phase == "playcall" then
+			A.playTab(-1)
+		else
+			A.juke(-1)
+		end
 	end, K.Q)
 	bind("RFLJukeR", function()
-		A.juke(1)
+		if st.phase == "playcall" then
+			A.playTab(1)
+		else
+			A.juke(1)
+		end
 	end, K.E)
+	for i, key in { K.Six, K.Seven, K.Eight } do
+		bind("RFLPick" .. (i + 5), function()
+			if st.phase == "playcall" then
+				A.pickPlay(i + 5)
+			end
+		end, key)
+	end
 	bind("RFLSpin", function()
 		A.spin()
 	end, K.F)
@@ -7091,6 +7162,7 @@ local tab = 1
 local shownFor = -1
 
 local CARD_W, CARD_H, ART_H = 214, 176, 128
+local shownPlays = {}
 
 local function line(parent: Instance, x1: number, y1: number, x2: number, y2: number, col: Color3, th: number)
 	local dx, dy = x2 - x1, y2 - y1
@@ -7206,6 +7278,10 @@ local function card(parent: Instance, i: number, play, isDef: boolean)
 	local art = UI.new("Frame", { Parent = b, BackgroundColor3 = Color3.fromRGB(34, 86, 46), Size = UDim2.fromOffset(CARD_W, ART_H), ZIndex = 1 })
 	UI.grad(Color3.fromRGB(255, 255, 255), Color3.fromRGB(170, 170, 170), 90).Parent = art
 	drawArt(art, play, isDef)
+	local badge = UI.new("Frame", { Parent = b, BackgroundColor3 = UI.C.gold, Size = UDim2.fromOffset(26, 26), Position = UDim2.fromOffset(6, 6), ZIndex = 8 })
+	UI.corner(4).Parent = badge
+	UI.text({ Parent = badge, Text = tostring(i), FontFace = UI.F.black, TextSize = 17, TextColor3 = Color3.fromRGB(10, 12, 18), Size = UDim2.fromScale(1, 1),
+		TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 9 })
 	local fname = if isDef then (if play.type == "blitz" then "BLITZ" else "COVERAGE") else (Plays.FORM[play.form] and Plays.FORM[play.form].name or "")
 	UI.text({ Parent = b, Text = fname, FontFace = UI.F.bold, TextSize = 10, TextColor3 = UI.C.gold, Size = UDim2.fromOffset(CARD_W - 20, 14), Position = UDim2.fromOffset(10, ART_H + 6) })
 	UI.text({ Parent = b, Text = play.name, FontFace = UI.F.black, TextSize = 17, Size = UDim2.fromOffset(CARD_W - 20, 22), Position = UDim2.fromOffset(10, ART_H + 20) })
@@ -7248,10 +7324,15 @@ local function fill()
 	local want = tabs[tab][2]
 	local list = if mode == "off" then Plays.OFFENSE else Plays.DEFENSE
 	local n = 0
+	shownPlays = {}
 	for _, p in list do
 		if p.type == want then
 			n += 1
-			card(grid, n, p, mode == "def")
+			shownPlays[n] = p
+			local ok, err = pcall(card, grid, n, p, mode == "def")
+			if not ok then
+				warn("RFL 27 play card " .. tostring(p.key) .. ": " .. tostring(err))
+			end
 		end
 	end
 end
@@ -7259,7 +7340,7 @@ end
 function PlayCall.init(onCall: (key: string) -> ())
 	send = onCall
 	local pg = Players.LocalPlayer:WaitForChild("PlayerGui")
-	gui = UI.new("ScreenGui", { Name = "RFLPlayCall", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 8, Parent = pg })
+	gui = UI.new("ScreenGui", { Name = "RFLPlayCall", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 20, Parent = pg })
 	panel = UI.new("Frame", { Parent = gui, BackgroundColor3 = UI.C.bg, BackgroundTransparency = 0.12, Size = UDim2.fromOffset(960, 520), AnchorPoint = Vector2.new(0.5, 1),
 		Position = UDim2.new(0.5, 0, 1, -76), Visible = false })
 	UI.corner(4).Parent = panel
@@ -7274,7 +7355,7 @@ function PlayCall.init(onCall: (key: string) -> ())
 	cam:GetPropertyChangedSignal("ViewportSize"):Connect(upd)
 	UI.new("Frame", { Parent = panel, BackgroundColor3 = UI.C.gold, Size = UDim2.new(1, 0, 0, 4) })
 	header = UI.text({ Parent = panel, Text = "OFFENSE", FontFace = UI.F.black, TextSize = 28, Position = UDim2.fromOffset(24, 16), Size = UDim2.fromOffset(500, 34) })
-	sub = UI.text({ Parent = panel, Text = "", FontFace = UI.F.bold, TextSize = 14, TextColor3 = UI.C.gold, Position = UDim2.fromOffset(26, 50), Size = UDim2.fromOffset(600, 18) })
+	sub = UI.text({ Parent = panel, Text = "", FontFace = UI.F.bold, TextSize = 14, TextColor3 = UI.C.gold, Position = UDim2.fromOffset(26, 50), Size = UDim2.fromOffset(700, 18) })
 	tabsF = UI.new("Frame", { Parent = panel, BackgroundTransparency = 1, Position = UDim2.fromOffset(470, 22), Size = UDim2.fromOffset(470, 36) })
 	grid = UI.new("Frame", { Parent = panel, BackgroundTransparency = 1, Position = UDim2.fromOffset(24, 84), Size = UDim2.fromOffset(912, 420) })
 end
@@ -7300,10 +7381,31 @@ function PlayCall.update(st)
 	end
 	local d = math.max(1, math.floor(st.dist + 0.5))
 	header.Text = if mode == "off" then "OFFENSE  -  CALL A PLAY" else "DEFENSE  -  CALL A PLAY"
-	sub.Text = C.ordinal(st.down) .. " & " .. (if st.goal then "GOAL" else tostring(d)) .. "   |   " .. st.spot .. "   |   " .. (if st.ot then "OT" else C.ordinal(st.q)) .. "  " .. C.clockText(st.clock)
+	sub.Text = "1-8 PICK   Q/E TABS   |   " .. C.ordinal(st.down) .. " & " .. (if st.goal then "GOAL" else tostring(d)) .. "   |   " .. st.spot .. "   |   " .. (if st.ot then "OT" else C.ordinal(st.q)) .. "  " .. C.clockText(st.clock)
 	fill()
 	panel.Visible = true
 	shownFor = st.id * 1000 + st.down * 10
+end
+
+-- keyboard: number keys pick a card, Q/E switch tabs
+function PlayCall.pick(i: number)
+	if not panel or not panel.Visible then
+		return
+	end
+	local p = shownPlays[i]
+	if p then
+		send(p.key)
+		PlayCall.hide()
+	end
+end
+
+function PlayCall.tab(d: number)
+	if not panel or not panel.Visible then
+		return
+	end
+	local tabs = if mode == "off" then TABS_OFF else TABS_DEF
+	tab = (tab - 1 + d) % #tabs + 1
+	fill()
 end
 
 function PlayCall.hide()
