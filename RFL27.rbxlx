@@ -25,7 +25,7 @@
           <string name="Source"><![CDATA[-- RFL 27 shared constants + field math
 local C = {}
 
-C.VERSION = "0.3.1"
+C.VERSION = "0.3.2"
 C.YD = 3 -- studs per yard (bigger field than v0.1)
 C.GOAL = 50 * C.YD -- |z| of each goal line
 C.BACK = 60 * C.YD -- |z| of each end line
@@ -1648,11 +1648,17 @@ end
 local function dist(a, b): number
 	return flat(pos(a) - pos(b)).Magnitude
 end
+local reportLater: (string, any) -> () = function(_, err)
+	warn("RFL 27 later: " .. tostring(err))
+end
 local function later(sec: number, fn: () -> ())
 	local id = gameId
 	task.delay(sec, function()
 		if S and gameId == id then
-			fn()
+			local ok, err = xpcall(fn, debug.traceback)
+			if not ok then
+				reportLater("delayed step", err)
+			end
 		end
 	end)
 end
@@ -1662,6 +1668,27 @@ end
 
 local function fx(t)
 	FxEv:FireAllClients(t)
+end
+local errSeen: { [string]: boolean } = {}
+local function report(where: string, err: any)
+	local msg = where .. ": " .. tostring(err)
+	if errSeen[msg] then
+		return
+	end
+	errSeen[msg] = true
+	warn("RFL 27 " .. msg)
+	pcall(function()
+		FxEv:FireAllClients({ t = "err", msg = "SERVER " .. string.sub(msg, 1, 300) })
+	end)
+end
+reportLater = report
+-- run fn(...) and keep going if it breaks (one bad player must never freeze the game)
+local function try(where: string, fn, ...)
+	local ok, err = pcall(fn, ...)
+	if not ok then
+		report(where, err)
+	end
+	return ok
 end
 local function banner(title: string, sub: string?, side: string?, big: boolean?)
 	local col = if side and S then S.T[side].team.primary else "F5B800"
@@ -3161,7 +3188,7 @@ setupKick = function(kind: string, side: string)
 	local them = string.upper(S.T[other(S.userSide)].team.name)
 	if kind == "kickoff" then
 		if side == S.userSide then
-			S.info = "YOU ARE KICKING OFF TO " .. them
+			S.info = "PRESS SPACE OR TAP THE METER TO KICK OFF TO " .. them
 			banner("YOU ARE KICKING OFF", "KICK IT DEEP TO " .. them, side)
 		else
 			S.info = "YOU ARE RECEIVING - " .. them .. " KICK TO YOU"
@@ -3279,7 +3306,7 @@ setupKick = function(kind: string, side: string)
 		S.phase = "kickaim"
 		-- safety: if the kick never comes in (meter hidden, input lost), boot it anyway
 		local myKick = S.kick
-		later(12, function()
+		later(8, function()
 			if S and S.kick == myKick and S.phase == "kickaim" then
 				local pw, ac = kickParamsCPU(kind, S.kick.kicker)
 				doKick(pw, ac)
@@ -3330,7 +3357,7 @@ doKick = function(power: number, acc: number)
 		-- run-up then boot
 		L.waitKick = 0.75
 		L.onKick = function()
-			Rigs.kickMotion(K)
+			try("kickMotion", Rigs.kickMotion, K)
 			local yds = 42 + power * 30
 			local land = C.zFromOwn(math.min(C.ydFromOwn(S.losZ, side) + yds, 108), side)
 			local x = math.clamp(acc * 12 * YD, -HW + 4, HW - 4)
@@ -3376,7 +3403,7 @@ doKick = function(power: number, acc: number)
 			a.role = if a == k.returner then "return" else (if a.slot == "CB1" or a.slot == "CB2" then "jam" else "rushk")
 		end
 		L.onKick = function()
-			Rigs.kickMotion(P)
+			try("kickMotion", Rigs.kickMotion, P)
 			local yds = 35 + power * 20
 			local landY = C.ydFromOwn(S.losZ, side) + yds - 14
 			local to = Vector3.new(math.clamp(acc * 9 * YD, -HW + 3, HW - 3), 2.5, C.zFromOwn(math.min(landY, 106), side))
@@ -3417,7 +3444,7 @@ doKick = function(power: number, acc: number)
 			end
 		end
 		L.onKick = function()
-			Rigs.kickMotion(K)
+			try("kickMotion", Rigs.kickMotion, K)
 			fx({ t = "kick" })
 			local postZ = BACK * dir
 			local reach = power * maxD
@@ -3560,7 +3587,10 @@ local function liveTick(dt: number)
 		end
 	end
 	if L.kind ~= "scrimmage" then
-		kickTick(L)
+		try("kickTick", kickTick, L)
+		if L.done then
+			return
+		end
 	else
 		-- handoff
 		if L.runner and L.ballMode == "pre" and L.t >= (L.handoffAt or 0) and not L.thrown then
@@ -3589,7 +3619,7 @@ local function liveTick(dt: number)
 			if not a.user and not a.down then
 				if L.ballMode == "run" and L.carrier then
 					if a == L.carrier then
-						carrierAI(a, L)
+						try("carrierAI", carrierAI, a, L)
 					elseif a.side == L.carrier.side then
 						if a.role == "rblock" or a.role == "pblock" then
 							offenseAI(a, L)
@@ -3597,20 +3627,20 @@ local function liveTick(dt: number)
 							genericBlock(a, L)
 						end
 					else
-						defenderAI(a, L)
+						try("defenderAI", defenderAI, a, L)
 					end
 				elseif L.kind == "scrimmage" then
 					if side == L.off then
-						offenseAI(a, L)
+						try("offenseAI", offenseAI, a, L)
 					else
-						defenderAI(a, L)
+						try("defenderAI", defenderAI, a, L)
 					end
 				end
 			end
 		end
 	end
 	-- user juke shift on the server side for tackle immunity is handled via jukeUntil
-	checkCarrier(L)
+	try("checkCarrier", checkCarrier, L)
 	-- clock
 	S.clock = math.max(0, S.clock - dt)
 end
@@ -3639,7 +3669,7 @@ local function tick(dt: number)
 	for _, side in { "home", "away" } do
 		for _, a in S.T[side].all do
 			if a.active then
-				Rigs.animate(a)
+				try("animate", Rigs.animate, a)
 			end
 		end
 	end
@@ -3965,7 +3995,9 @@ local function onAction(plr: Player, act: string, a1: any, a2: any)
 		if S and S.user ~= plr and S.user and S.user.Parent then
 			return -- someone else is playing on this server
 		end
-		task.spawn(G.start, plr, a1)
+		task.spawn(function()
+			try("start", G.start, plr, a1)
+		end)
 		return
 	end
 	if not S or S.user ~= plr then
@@ -4091,7 +4123,9 @@ local function onAction(plr: Player, act: string, a1: any, a2: any)
 	end
 end
 
-ActionEv.OnServerEvent:Connect(onAction)
+ActionEv.OnServerEvent:Connect(function(plr, act, a1, a2)
+	try("action " .. tostring(act), onAction, plr, act, a1, a2)
+end)
 
 -- test hook
 function G._debug()
@@ -4129,7 +4163,7 @@ RunService.Heartbeat:Connect(function(dt)
 	if not ok then
 		errCount += 1
 		if errCount < 20 then
-			warn("RFL tick error: " .. tostring(err))
+			report("tick", err)
 		end
 	end
 	if S then
@@ -4676,8 +4710,14 @@ end
 function actions.kick(power: number, acc: number)
 	send("kick", power, acc)
 end
+local kickSentFor = nil
 function actions.kickTap()
-	Hud.kickTap()
+	local ok = pcall(Hud.kickTap)
+	-- backup: if the meter isn't up (or broke), kick straight away with a good boot
+	if st.phase == "kickaim" and (not ok or not Hud.kickVisible()) and kickSentFor ~= st.kick then
+		kickSentFor = st.kick
+		send("kick", 0.85, 0)
+	end
 end
 function actions.pause(on: boolean)
 	send("pause", on)
@@ -4693,6 +4733,47 @@ function actions.again()
 		send("start", lastOpts)
 	end
 end
+
+-- on-screen error box: anything that breaks shows up here, so a screenshot tells us what went wrong
+local errGui = Instance.new("ScreenGui")
+errGui.Name = "RFLErrors"
+errGui.ResetOnSpawn = false
+errGui.DisplayOrder = 100
+errGui.IgnoreGuiInset = true
+errGui.Parent = lp:WaitForChild("PlayerGui")
+local errBox = Instance.new("TextLabel")
+errBox.BackgroundColor3 = Color3.fromRGB(120, 0, 0)
+errBox.BackgroundTransparency = 0.15
+errBox.TextColor3 = Color3.new(1, 1, 1)
+errBox.Font = Enum.Font.Code
+errBox.TextSize = 13
+errBox.TextWrapped = true
+errBox.TextXAlignment = Enum.TextXAlignment.Left
+errBox.TextYAlignment = Enum.TextYAlignment.Top
+errBox.Size = UDim2.fromOffset(560, 150)
+errBox.Position = UDim2.fromOffset(10, 70)
+errBox.Visible = false
+errBox.Parent = errGui
+local errLines: { string } = {}
+local function showErr(msg: string)
+	for _, l in errLines do
+		if l == msg then
+			return
+		end
+	end
+	table.insert(errLines, 1, msg)
+	while #errLines > 5 do
+		table.remove(errLines)
+	end
+	errBox.Text = "RFL 27 ERROR - screenshot this for Brooke:\n" .. table.concat(errLines, "\n")
+	errBox.Visible = true
+end
+local LogService = game:GetService("LogService")
+if LogService and LogService.MessageOut then LogService.MessageOut:Connect(function(msg, kind)
+	if kind == Enum.MessageType.MessageError or (kind == Enum.MessageType.MessageWarning and string.find(msg, "RFL")) then
+		showErr(string.sub(msg, 1, 220))
+	end
+end) end
 
 -- camera first: if any UI piece breaks, you still see the stadium (and Output says what broke)
 Cam.init()
@@ -4723,6 +4804,17 @@ end)
 safe("Menu.showMain", function()
 	Menu.showMain()
 end)
+
+-- click / tap anywhere on the field also works the kick meter
+local UIS = game:GetService("UserInputService")
+if UIS and UIS.InputBegan then UIS.InputBegan:Connect(function(input, processed)
+	if processed or st.phase ~= "kickaim" then
+		return
+	end
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		actions.kickTap()
+	end
+end) end
 
 -- glowing ring under the player you control (outer ring + soft inner disc)
 local ring = UI.new("Part", {
@@ -4869,9 +4961,13 @@ StateEv.OnClientEvent:Connect(function(s)
 		Hud.update(s)
 		return
 	end
-	safe("update", function()
+	safe("Menu.hide", function()
 		Menu.hide()
+	end)
+	safe("Hud.update", function()
 		Hud.update(s)
+	end)
+	safe("PlayCall.update", function()
 		PlayCall.update(s)
 	end)
 end)
@@ -4903,7 +4999,11 @@ local function crowdJump()
 end
 
 FxEv.OnClientEvent:Connect(function(ev)
-	Hud.fx(ev)
+	if ev.t == "err" then
+		showErr(tostring(ev.msg))
+		return
+	end
+	pcall(Hud.fx, ev)
 	if ev.t == "td" then
 		crowdJump()
 		Cam.shake(1.2)
@@ -5769,6 +5869,10 @@ local function buildKick()
 		Hud.kickTap()
 	end)
 	kick.stage = 0
+end
+
+function Hud.kickVisible(): boolean
+	return kick.frame ~= nil and kick.frame.Visible and kick.frame.Parent ~= nil
 end
 
 function Hud.kickTap()
