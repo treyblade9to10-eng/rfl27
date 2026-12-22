@@ -25,7 +25,7 @@
           <string name="Source"><![CDATA[-- RFL 27 shared constants + field math
 local C = {}
 
-C.VERSION = "0.3.3"
+C.VERSION = "0.3.4"
 C.YD = 3 -- studs per yard (bigger field than v0.1)
 C.GOAL = 50 * C.YD -- |z| of each goal line
 C.BACK = 60 * C.YD -- |z| of each end line
@@ -1449,10 +1449,18 @@ function Field.build()
 	if workspace.StreamingEnabled then
 		warn("RFL 27: Workspace.StreamingEnabled is ON. Turn it OFF (Explorer > Workspace > Properties) or parts may not show up.")
 	end
-	local base = workspace:FindFirstChild("Baseplate")
-	if base and base:IsA("BasePart") then
-		base.Color = Color3.fromRGB(34, 44, 34)
+	-- nothing may sit on top of the field: remove old baseplates + terrain, then lay our own ground well below
+	for _, c in workspace:GetChildren() do
+		if c:IsA("BasePart") and c.Name == "Baseplate" then
+			c:Destroy()
+		end
 	end
+	pcall(function()
+		workspace.Terrain:Clear()
+	end)
+	local ground = block({ Name = "Ground", Size = Vector3.new(900, 2, 900), Color = Color3.fromRGB(34, 44, 34), Material = Enum.Material.Grass })
+	ground.CFrame = CFrame.new(0, -3, 0)
+	ground.Parent = workspace
 	lighting()
 	turf()
 	goalposts()
@@ -2185,12 +2193,12 @@ function G.snap()
 	S.lastCall = play.name
 	for _, a in S.T.home.all do
 		if a.active then
-			Rigs.stance(a, false)
+			try("stance", Rigs.stance, a, false)
 		end
 	end
 	for _, a in S.T.away.all do
 		if a.active then
-			Rigs.stance(a, false)
+			try("stance", Rigs.stance, a, false)
 		end
 	end
 	S.phase = "live"
@@ -2324,7 +2332,7 @@ local function throwBall(qb, rec)
 	local L = S.live
 	L.thrown = true
 	L.holder = nil
-	Rigs.throwMotion(qb)
+	try("throwMotion", Rigs.throwMotion, qb)
 	local at = qb.at
 	local from = Rigs.hand(qb).Position + Vector3.new(0, 0.6, 0)
 	local speed = 72 + at.thp * 0.34
@@ -4244,8 +4252,7 @@ local ANIM = {
 	run = "rbxassetid://2510198475",
 	walk = "rbxassetid://2510202577",
 	fall = "rbxassetid://2510195892",
-	kick = "rbxassetid://2515090838",
-	cheer = "rbxassetid://507770677",
+		cheer = "rbxassetid://507770677",
 	dance = "rbxassetid://507771019",
 	dance2 = "rbxassetid://507771955",
 	point = "rbxassetid://507770453",
@@ -4264,6 +4271,38 @@ local SCALE = {
 	OL = { 1.08, 1.34, 1.26 }, DL = { 1.07, 1.26, 1.2 }, LB = { 1.04, 1.13, 1.1 }, CB = { 1.0, 0.94, 0.95 },
 	S = { 1.02, 1.0, 1.0 }, K = { 0.98, 0.92, 0.92 },
 }
+
+-- pose a joint smoothly. Some Roblox rigs lock Motor6D.C0 for tweens, so we set it
+-- ourselves in small steps and silently skip if the joint can't be moved.
+local poseGen: { [Instance]: number } = {}
+local function pose(m: Motor6D?, goal: CFrame, dur: number)
+	if not m then
+		return
+	end
+	local gen = (poseGen[m] or 0) + 1
+	poseGen[m] = gen
+	task.spawn(function()
+		local ok, start = pcall(function()
+			return m.C0
+		end)
+		if not ok then
+			return
+		end
+		local steps = math.max(1, math.floor(dur / 0.03))
+		for i = 1, steps do
+			if poseGen[m] ~= gen or not m.Parent then
+				return
+			end
+			local a = i / steps
+			if not pcall(function()
+				m.C0 = start:Lerp(goal, a)
+			end) then
+				return
+			end
+			task.wait(0.03)
+		end
+	end)
+end
 
 local function hex(h: string): Color3
 	return Color3.fromHex(h)
@@ -4338,8 +4377,8 @@ function Rigs.create(p, team, home: boolean)
 	desc.WidthScale = sc[2]
 	desc.DepthScale = sc[3]
 	desc.HeadScale = 1
-	desc.BodyTypeScale = 0.22
-	desc.ProportionScale = 0.15
+	desc.BodyTypeScale = 0.85
+	desc.ProportionScale = 0.6
 
 	local model = Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)
 	model.Name = p.first .. " " .. p.last
@@ -4382,7 +4421,7 @@ function Rigs.create(p, team, home: boolean)
 			local c = colors[d.Name]
 			if c then
 				d.Color = c
-				d.Material = if d.Name == "UpperTorso" or string.find(d.Name, "UpperArm") then Enum.Material.Fabric else Enum.Material.SmoothPlastic
+				d.Material = Enum.Material.SmoothPlastic
 			end
 		end
 	end
@@ -4393,16 +4432,16 @@ function Rigs.create(p, team, home: boolean)
 
 	-- helmet: glossy shell + center stripe + facemask + side letter
 	local helmetCol = hex(uni.helmet)
-	local shell = part({ Name = "Helmet", Size = Vector3.new(hs.X * 1.3, hs.Y * 1.28, hs.Z * 1.36), Color = helmetCol, Reflectance = 0.12 })
+	local shell = part({ Name = "Helmet", Size = Vector3.new(hs.X * 1.14, hs.Y * 1.12, hs.Z * 1.2), Color = helmetCol, Reflectance = 0.18 })
 	local m = Instance.new("SpecialMesh")
 	m.MeshType = Enum.MeshType.Sphere
 	m.Parent = shell
-	weldTo(head, shell, CFrame.new(0, hs.Y * 0.12, hs.Z * 0.05))
-	local stripe = part({ Name = "Stripe", Size = Vector3.new(hs.X * 0.2, hs.Y * 1.3, hs.Z * 1.39), Color = hex(uni.stripe) })
+	weldTo(head, shell, CFrame.new(0, hs.Y * 0.1, hs.Z * 0.06))
+	local stripe = part({ Name = "Stripe", Size = Vector3.new(hs.X * 0.16, hs.Y * 1.14, hs.Z * 1.22), Color = hex(uni.stripe) })
 	local m2 = Instance.new("SpecialMesh")
 	m2.MeshType = Enum.MeshType.Sphere
 	m2.Parent = stripe
-	weldTo(head, stripe, CFrame.new(0, hs.Y * 0.12, hs.Z * 0.05))
+	weldTo(head, stripe, CFrame.new(0, hs.Y * 0.1, hs.Z * 0.06))
 	local maskCol = hex(uni.mask)
 	local bar = 0.075
 	for _, y in { -0.1, -0.3 } do
@@ -4414,7 +4453,7 @@ function Rigs.create(p, team, home: boolean)
 		weldTo(head, part({ Name = "Mask", Size = Vector3.new(bar, bar, hs.Z * 0.42), Color = maskCol }),
 			CFrame.new(sx * hs.X * 0.46, -hs.Y * 0.15, -hs.Z * 0.47))
 	end
-	local side = part({ Name = "HelmetLogo", Size = Vector3.new(hs.X * 1.31, hs.Y * 0.55, hs.Z * 0.55), Transparency = 1 })
+	local side = part({ Name = "HelmetLogo", Size = Vector3.new(hs.X * 1.15, hs.Y * 0.45, hs.Z * 0.45), Transparency = 1 })
 	weldTo(head, side, CFrame.new(0, hs.Y * 0.2, hs.Z * 0.12))
 	for _, face in { Enum.NormalId.Left, Enum.NormalId.Right } do
 		local g = textGui(face, side, 80)
@@ -4422,8 +4461,8 @@ function Rigs.create(p, team, home: boolean)
 	end
 
 	-- shoulder pads
-	weldTo(ut, part({ Name = "Pads", Size = Vector3.new(us.X * 1.24, us.Y * 0.4, us.Z * 1.22), Color = jersey, Material = Enum.Material.Fabric }),
-		CFrame.new(0, us.Y * 0.32, 0))
+	weldTo(ut, part({ Name = "Pads", Size = Vector3.new(us.X * 1.12, us.Y * 0.3, us.Z * 1.1), Color = jersey, Material = Enum.Material.SmoothPlastic }),
+		CFrame.new(0, us.Y * 0.36, 0))
 
 	-- sleeve stripes, pants stripe, sock band, wristbands, cleats
 	local trim = hex(uni.trim or uni.stripe)
@@ -4623,11 +4662,11 @@ function Rigs.throwMotion(a)
 		return
 	end
 	local base = a.shoulderC0
-	TweenService:Create(m, TweenInfo.new(0.1), { C0 = base * CFrame.Angles(math.rad(160), 0, 0) }):Play()
+	pose(m, base * CFrame.Angles(math.rad(160), 0, 0), 0.1)
 	task.delay(0.12, function()
-		TweenService:Create(m, TweenInfo.new(0.14), { C0 = base * CFrame.Angles(math.rad(40), 0, 0) }):Play()
+		pose(m, base * CFrame.Angles(math.rad(40), 0, 0), 0.14)
 		task.delay(0.3, function()
-			TweenService:Create(m, TweenInfo.new(0.2), { C0 = base }):Play()
+			pose(m, base, 0.2)
 		end)
 	end)
 end
@@ -4641,11 +4680,11 @@ function Rigs.kickMotion(a)
 		return
 	end
 	local base = a.hipC0
-	TweenService:Create(m, TweenInfo.new(0.12), { C0 = base * CFrame.Angles(math.rad(-40), 0, 0) }):Play()
+	pose(m, base * CFrame.Angles(math.rad(-40), 0, 0), 0.12)
 	task.delay(0.12, function()
-		TweenService:Create(m, TweenInfo.new(0.1), { C0 = base * CFrame.Angles(math.rad(85), 0, 0) }):Play()
+		pose(m, base * CFrame.Angles(math.rad(85), 0, 0), 0.1)
 		task.delay(0.35, function()
-			TweenService:Create(m, TweenInfo.new(0.25), { C0 = base }):Play()
+			pose(m, base, 0.25)
 		end)
 	end)
 end
@@ -4663,7 +4702,7 @@ function Rigs.stance(a, on: boolean)
 	local g = a.p.group
 	local deg = if g == "OL" or g == "DL" then 32 elseif g == "QB" or g == "K" then 0 else 14
 	local goal = if on then a.waistC0 * CFrame.Angles(math.rad(-deg), 0, 0) else a.waistC0
-	TweenService:Create(waist, TweenInfo.new(if on then 0.4 else 0.15), { C0 = goal }):Play()
+	pose(waist, goal, if on then 0.4 else 0.15)
 end
 
 function Rigs.hand(a): BasePart
@@ -7815,24 +7854,5 @@ return UI
       <bool name="NeedsPivotMigration">false</bool>
       <bool name="StreamingEnabled">false</bool>
     </Properties>
-    <Item class="Part" referent="61">
-      <Properties>
-        <string name="Name">Baseplate</string>
-        <bool name="Anchored">true</bool>
-        <Color3uint8 name="Color3uint8">2044703</Color3uint8>
-        <token name="Material">1280</token>
-        <Vector3 name="Position">
-          <X>0</X>
-          <Y>-2.2</Y>
-          <Z>0</Z>
-        </Vector3>
-        <Vector3 name="size">
-          <X>700</X>
-          <Y>2</Y>
-          <Z>700</Z>
-        </Vector3>
-        <token name="TopSurface">0</token>
-      </Properties>
-    </Item>
   </Item>
 </roblox>
