@@ -25,7 +25,7 @@
           <string name="Source"><![CDATA[-- RFL 27 shared constants + field math
 local C = {}
 
-C.VERSION = "0.3.4"
+C.VERSION = "0.3.5"
 C.YD = 3 -- studs per yard (bigger field than v0.1)
 C.GOAL = 50 * C.YD -- |z| of each goal line
 C.BACK = 60 * C.YD -- |z| of each end line
@@ -233,6 +233,21 @@ function Logo.upgrade(root: Instance)
 				local art = h:FindFirstChild("Art")
 				if art then
 					(art :: Frame).Visible = false
+				end
+			end
+		end
+	end
+end
+
+-- client: put the sharp mascot logo on every helmet side (server marks them HelmetLogo + Team attribute)
+function Logo.helmets(root: Instance)
+	for _, g in root:GetDescendants() do
+		if g:IsA("SurfaceGui") and g.Name == "HelmetLogo" and not g:FindFirstChild("Sharp") then
+			local tid = g:GetAttribute("Team")
+			if type(tid) == "string" and pixLabel(g, tid, 2) then
+				local l = g:FindFirstChild("Letter")
+				if l then
+					(l :: TextLabel).Visible = false
 				end
 			end
 		end
@@ -4356,7 +4371,7 @@ local function label(parent: Instance, text: string, color: Color3, stroke: Colo
 	t.Position = pos
 	t.Size = size
 	t.Parent = parent
-	return t
+	return t :: TextLabel
 end
 
 -- p = roster player, team = team data, home = wears home uniform
@@ -4453,11 +4468,15 @@ function Rigs.create(p, team, home: boolean)
 		weldTo(head, part({ Name = "Mask", Size = Vector3.new(bar, bar, hs.Z * 0.42), Color = maskCol }),
 			CFrame.new(sx * hs.X * 0.46, -hs.Y * 0.15, -hs.Z * 0.47))
 	end
-	local side = part({ Name = "HelmetLogo", Size = Vector3.new(hs.X * 1.15, hs.Y * 0.45, hs.Z * 0.45), Transparency = 1 })
+	local side = part({ Name = "HelmetLogo", Size = Vector3.new(hs.X * 1.17, hs.Y * 0.56, hs.Z * 0.56), Transparency = 1 })
 	weldTo(head, side, CFrame.new(0, hs.Y * 0.2, hs.Z * 0.12))
 	for _, face in { Enum.NormalId.Left, Enum.NormalId.Right } do
 		local g = textGui(face, side, 80)
-		label(g, string.sub(team.name, 1, 1), hex(uni.stripe), hex(uni.jersey), UDim2.new(), UDim2.fromScale(1, 1))
+		g.Name = "HelmetLogo"
+		g:SetAttribute("Team", team.id)
+		-- letter is the fallback; the client swaps in the sharp mascot logo
+		local l = label(g, string.sub(team.name, 1, 1), hex(uni.stripe), hex(uni.jersey), UDim2.new(), UDim2.fromScale(1, 1))
+		l.Name = "Letter"
 	end
 
 	-- shoulder pads
@@ -5037,6 +5056,7 @@ StateEv.OnClientEvent:Connect(function(s)
 			if stadium then
 				pcall(Logo.upgrade, stadium)
 			end
+			pcall(Logo.helmets, workspace)
 		end)
 	end
 	Cam.set(s)
