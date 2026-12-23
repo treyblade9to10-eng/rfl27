@@ -2,7 +2,7 @@
   <Item class="Lighting" referent="0">
     <Properties>
       <string name="Name">Lighting</string>
-      <token name="Technology">4</token>
+      <token name="Technology">3</token>
     </Properties>
   </Item>
   <Item class="Players" referent="1">
@@ -25,7 +25,7 @@
           <string name="Source"><![CDATA[-- RFL 27 shared constants + field math
 local C = {}
 
-C.VERSION = "0.4.1"
+C.VERSION = "0.4.2"
 C.YD = 3 -- studs per yard (bigger field than v0.1)
 C.GOAL = 50 * C.YD -- |z| of each goal line
 C.BACK = 60 * C.YD -- |z| of each end line
@@ -1269,6 +1269,9 @@ local function lighting()
 	fx.cc = Instance.new("ColorCorrectionEffect")
 	fx.cc.Parent = Lighting
 	Lighting.GlobalShadows = true
+	pcall(function()
+		(Lighting :: any).Technology = Enum.Technology.ShadowMap
+	end)
 	Lighting.ShadowSoftness = 0.2
 	Lighting.EnvironmentDiffuseScale = 0
 	Lighting.EnvironmentSpecularScale = 0.4
@@ -1370,16 +1373,17 @@ local function stands()
 	local rng = Random.new(27)
 	local SKINS = { Color3.fromHex("FFDBAC"), Color3.fromHex("F1C27D"), Color3.fromHex("E0AC69"), Color3.fromHex("C68642"), Color3.fromHex("8D5524"), Color3.fromHex("5C3A1E") }
 	-- a fan = shirt block + head (lower bowl), single block in the upper deck
-	local function fan(pos: Vector3, facing: Vector3, upper: boolean)
-		if rng:NextNumber() > (if upper then 0.8 else 0.9) then
+	-- one block = a small group of fans (way fewer parts = much smoother game)
+	local function fan(pos: Vector3, facing: Vector3, upper: boolean, front: boolean)
+		if rng:NextNumber() > (if upper then 0.72 else 0.9) then
 			return
 		end
 		local stand = rng:NextNumber() < 0.45
 		local h = (if stand then 2.1 else 1.5) + rng:NextNumber() * 0.25
-		local body = deco({ Name = "Fan", Size = Vector3.new(1.35, h, 0.9) })
+		local body = deco({ Name = "Fan", Size = Vector3.new(if upper then 5.6 else 3.8, h, 0.9) })
 		body.CFrame = CFrame.lookAt(pos + Vector3.new(0, h / 2, 0), pos + Vector3.new(0, h / 2, 0) + facing)
 		table.insert(crowd, body)
-		if not upper then
+		if front then
 			local head = deco({ Name = "FanHead", Size = Vector3.new(0.8, 0.8, 0.8), Shape = Enum.PartType.Ball, Color = SKINS[rng:NextInteger(1, 6)] })
 			head.Position = pos + Vector3.new(0, h + 0.4, 0)
 			table.insert(crowdHeads, head)
@@ -1391,14 +1395,14 @@ local function stands()
 			if isSide then
 				local x = sgn * (x0 + r * 4)
 				block({ Name = "Tier", Size = Vector3.new(4, 2.6, BACK * 2 + 60), Position = Vector3.new(x, top - 1.3, 0), Color = if r % 2 == 0 then concrete else seat })
-				for z = -BACK - 26, BACK + 26, 2.3 do
-					fan(Vector3.new(x + rng:NextNumber() * 0.8 - 0.4, top, z + rng:NextNumber() * 0.5), Vector3.new(-sgn, 0, 0), upper)
+				for z = -BACK - 26, BACK + 26, if upper then 6.0 else 4.2 do
+					fan(Vector3.new(x + rng:NextNumber() * 0.8 - 0.4, top, z + rng:NextNumber() * 0.5), Vector3.new(-sgn, 0, 0), upper, not upper and r < 3)
 				end
 			else
 				local z = sgn * (x0 + r * 4)
 				block({ Name = "Tier", Size = Vector3.new(HW * 2 + 60, 2.6, 4), Position = Vector3.new(0, top - 1.3, z), Color = if r % 2 == 0 then concrete else seat })
-				for x = -HW - 26, HW + 26, 2.3 do
-					fan(Vector3.new(x, top, z + rng:NextNumber() * 0.8 - 0.4), Vector3.new(0, 0, -sgn), upper)
+				for x = -HW - 26, HW + 26, if upper then 6.0 else 4.2 do
+					fan(Vector3.new(x, top, z + rng:NextNumber() * 0.8 - 0.4), Vector3.new(0, 0, -sgn), upper, not upper and r < 3)
 				end
 			end
 		end
@@ -1453,14 +1457,14 @@ local function lightsAndBoards()
 	end
 	-- Roblox lights only reach 60 studs, so the tower panels can't light the grass.
 	-- A hidden grid of lights 38 studs over the field does the real work at night.
-	for _, x in { -52, 0, 52 } do
-		for z = -BACK + 20, BACK - 20, 46 do
+	for _, x in { -45, 45 } do
+		for z = -BACK + 25, BACK - 25, 62 do
 			local lp = deco({ Name = "FieldLight", Size = Vector3.new(1, 1, 1), Transparency = 1, Position = Vector3.new(x, 38, z) })
 			lp.CFrame = CFrame.lookAt(lp.Position, Vector3.new(x, 0, z))
 			local sl = Instance.new("SpotLight")
 			sl.Brightness = 2.4
 			sl.Range = 60
-			sl.Angle = 120
+			sl.Angle = 140
 			sl.Shadows = false
 			sl.Color = Color3.fromRGB(255, 250, 240)
 			sl.Parent = lp
@@ -4190,7 +4194,7 @@ local function tick(dt: number)
 		end
 	end
 	pushAcc += dt
-	if S.dirty or (pushAcc > 0.25 and (S.phase == "live" or S.phase == "presnap")) then
+	if (S.dirty and pushAcc > 0.06) or (pushAcc > 0.25 and (S.phase == "live" or S.phase == "presnap")) then
 		pushAcc = 0
 		push()
 	end
@@ -5153,6 +5157,7 @@ local function play(a, name: string, fade: number?)
 		tr:Play(fade or 0.15)
 	end
 	a.anim = name
+	a.runSpeed = nil
 end
 
 -- call every frame for players on the field
@@ -5166,7 +5171,11 @@ function Rigs.animate(a)
 		play(a, "run", 0.12)
 		local tr = a.tracks.run
 		if tr then
-			tr:AdjustSpeed(math.clamp(sp / 17, 0.55, 1.6))
+			local want = math.floor(math.clamp(sp / 17, 0.55, 1.6) * 5 + 0.5) / 5
+			if a.runSpeed ~= want then
+				a.runSpeed = want
+				tr:AdjustSpeed(want)
+			end
 		end
 	else
 		play(a, "idle", 0.2)
@@ -5772,30 +5781,90 @@ StateEv.OnClientEvent:Connect(function(s)
 	end)
 end)
 
+-- auto speed mode: if the frame rate is low, drop the far crowd + shadows on this screen only
+task.spawn(function()
+	local lowDone = false
+	while not lowDone do
+		task.wait(1)
+		if st.phase == "menu" or st.phase == "loading" then
+			continue
+		end
+		local frames, t0 = 0, os.clock()
+		local conn = RunService.RenderStepped:Connect(function()
+			frames += 1
+		end)
+		task.wait(3)
+		conn:Disconnect()
+		local fps = frames / math.max(0.1, os.clock() - t0)
+		if fps < 45 then
+			lowDone = true
+			pcall(function()
+				game:GetService("Lighting").GlobalShadows = false
+				local stadium = workspace:FindFirstChild("Stadium")
+				if stadium then
+					for _, p in stadium:GetChildren() do
+						if p:IsA("BasePart") and (p.Name == "FanHead" or (p.Name == "Fan" and p.Position.Y > 30)) then
+							p.Parent = nil
+						end
+					end
+				end
+			end)
+			print(string.format("RFL 27: low frame rate (%.0f fps) - speed mode on", fps))
+		elseif fps > 55 then
+			break
+		end
+	end
+end)
+
 -- crowd pops on big plays (client-side so it's free for the server)
+-- crowd pops on big plays: one loop moving everyone at once (no thousands of threads = no hitch)
+local crowdCache: { BasePart }? = nil
+local crowdBusy = false
 local function crowdJump()
+	if crowdBusy then
+		return
+	end
 	local stadium = workspace:FindFirstChild("Stadium")
 	if not stadium then
 		return
 	end
-	for _, p in stadium:GetChildren() do
-		if (p.Name == "Fan" or p.Name == "FanHead") and p:IsA("BasePart") then
-			local base = p.CFrame
-			-- same delay for a fan's body and head (keyed by spot), so they jump together
-			local key = math.floor(base.Position.X * 3) * 7.3 + math.floor(base.Position.Z * 3) * 3.1
-			if (key % 10) > 6 then
-				continue
+	if not crowdCache then
+		local list = {}
+		for _, p in stadium:GetChildren() do
+			if (p.Name == "Fan" or p.Name == "FanHead") and p:IsA("BasePart") then
+				table.insert(list, p)
 			end
-			task.delay((key % 1) * 0.3, function()
-				for _ = 1, 4 do
-					p.CFrame = base + Vector3.new(0, 0.9, 0)
-					task.wait(0.13)
-					p.CFrame = base
-					task.wait(0.13)
-				end
-			end)
 		end
+		crowdCache = list
 	end
+	local parts = crowdCache :: { BasePart }
+	local base: { CFrame } = {}
+	local group: { number } = {}
+	for i, p in parts do
+		base[i] = p.CFrame
+		-- fan body + head share a spot, so they land in the same group
+		local key = math.floor(p.Position.X / 3) + math.floor(p.Position.Z / 3)
+		group[i] = key % 2
+	end
+	crowdBusy = true
+	task.spawn(function()
+		local up = Vector3.new(0, 0.9, 0)
+		for step = 1, 8 do
+			local cfs = table.create(#parts)
+			for i = 1, #parts do
+				local jump = (step + group[i]) % 2 == 0
+				cfs[i] = if jump then base[i] + up else base[i]
+			end
+			pcall(function()
+				workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+			end)
+			task.wait(0.13)
+		end
+		pcall(function()
+			workspace:BulkMoveTo(parts, base, Enum.BulkMoveMode.FireCFrameChanged)
+		end)
+		crowdBusy = false
+	end)
 end
 
 FxEv.OnClientEvent:Connect(function(ev)
@@ -6745,7 +6814,7 @@ local function step(dt: number)
 	cam = workspace.CurrentCamera
 	cam.CameraType = Enum.CameraType.Scriptable
 	local phase = st.phase
-	local k = 1 - math.exp(-dt * 5)
+	local k = 1 - math.exp(-dt * 8) -- snappier follow (was 5, felt floaty)
 	local t = os.clock() - t0
 	if phase == "menu" or phase == "loading" or phase == "final" or phase == nil then
 		local ang = t * 0.045
@@ -6861,7 +6930,7 @@ local function step(dt: number)
 	local rot = CFrame.Angles(0, yaw, 0)
 	local backDir = rot:VectorToWorldSpace(-look)
 	local want = focus + backDir * (math.cos(elev) * dist) + Vector3.new(0, math.sin(elev) * dist, 0)
-	camPos = camPos:Lerp(want, math.min(1, k * 1.6))
+	camPos = camPos:Lerp(want, math.min(1, k * 2))
 	local lookAhead = rot:VectorToWorldSpace(look) * 10
 	local cf = CFrame.lookAt(camPos, focus + lookAhead + Vector3.new(0, 2, 0))
 	if shake > 0.01 then
